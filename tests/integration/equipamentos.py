@@ -93,11 +93,17 @@ with sync_playwright() as p:
     }).encode("utf-8")
     req2 = urllib.request.Request(API + "/reservas", data=corpo, headers={"Content-Type": "application/json"}, method="POST")
     try:
-        urllib.request.urlopen(req2, timeout=5)
-        print("api recusou exclusivo: False (CRIOU!)")
+        resposta = urllib.request.urlopen(req2, timeout=5)
     except urllib.error.HTTPError as e:
         msg = json.loads(e.read()).get("mensagem", "")
-        print(f"api recusou exclusivo: {e.code == 400} (HTTP {e.code}) -> {msg[:90]}")
+        if e.code != 409 or "Equipamento exclusivo já reservado neste horário" not in msg:
+            raise AssertionError(
+                f"API retornou HTTP {e.code} com mensagem inesperada para equipamento exclusivo: {msg}"
+            ) from e
+        print(f"api recusou exclusivo: True (HTTP {e.code}) -> {msg[:90]}")
+    else:
+        resposta.close()
+        raise AssertionError("API aceitou uma reserva com equipamento exclusivo já ocupado")
 
     # ---------- 3) Profa. Juliana via UI: "Todas as salas" → Lab 2, mesmo horário ----------
     page.locator(".gc-fchip", has_text="Todas as salas").click()
