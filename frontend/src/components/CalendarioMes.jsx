@@ -76,7 +76,6 @@ export function CalendarioMes({ laboratorioId, lab, laboratorios, reservas, onSe
           ) : (
             <span><i className="cal-dot cal-dot-ocupado" style={{ background: cor.solid }} /> Com reserva</span>
           )}
-          <span><i className="cal-dot cal-dot-conflito" /> Em conflito</span>
           <span><i className="cal-dot cal-dot-hoje" /> Hoje</span>
           {!admin && <span><i className="cal-dot cal-dot-limite" /> Fora do prazo ({LIMITE_DIAS_AGENDAMENTO} dias)</span>}
         </div>
@@ -128,16 +127,15 @@ export function CalendarioMes({ laboratorioId, lab, laboratorios, reservas, onSe
                   <>
                     <span className="cal-day-status">
                       {lista.slice(0, 4).map(r => {
-                        // Ponto na cor da sala da reserva (igual ao layout original);
-                        // conflito em âmbar. Salas sem cadastro caem no vermelho padrão.
+                        // Ponto na cor da sala da reserva (igual ao layout original).
+                        // Salas sem cadastro caem no vermelho padrão.
                         const { estilo } = corDaReserva(r);
-                        const corRes = r.status === 2 ? null : estilo;
                         return (
                           <i
                             key={r.id}
                             className="cal-dot"
                             title={`${r.usuarioNome} — ${r.finalidade} (${labNome(r.laboratorioId)})`}
-                            style={{ background: corRes ? corRes.solid : 'var(--color-conflict-strong)'}}
+                            style={{ background: estilo.solid }}
                           />
                         );
                       })}
@@ -146,7 +144,7 @@ export function CalendarioMes({ laboratorioId, lab, laboratorios, reservas, onSe
                       // Rótulo na cor da sala (essencial no modo "Todas as salas")
                       const { estilo } = corDaReserva(r);
                       return (
-                        <span key={r.id} className="cal-ocupacao-resumo" style={{ color: r.status === 2 ? '#8b1a1a' : estilo.text }}>
+                        <span key={r.id} className="cal-ocupacao-resumo" style={{ color: estilo.text }}>
                           {sobrenome(r.usuarioNome)} — {r.finalidade}
                         </span>
                       );
@@ -167,7 +165,7 @@ export function CalendarioMes({ laboratorioId, lab, laboratorios, reservas, onSe
             {admin
               ? 'Seu perfil de Coordenação/Administrador não tem limite de antecedência: escolha qualquer data futura. Clique num dia para agendar sua aula.'
               : `Clique em um dia do calendário para agendar sua aula. Professores (Fatec e ETEC) podem reservar com até ${LIMITE_DIAS_AGENDAMENTO} dias de antecedência.`}
-            {' '}Se o horário já estiver ocupado, a coordenação será notificada para mediação.
+            {' '}Se o horário já estiver ocupado, não será possível reservá-lo.
           </span>
         </p>
       </div>

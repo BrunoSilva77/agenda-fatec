@@ -14,20 +14,22 @@ import { ModalAdminSalas } from './components/ModalAdminSalas';
 import { dentroDoPrazo, strData, LIMITE_DIAS_AGENDAMENTO } from './utils/regrasAgendamento';
 import { ModalNovaReserva } from './components/ModalNovaReserva';
 import { ModalDia } from './components/ModalDia';
-import { ModalResolverConflito } from './components/ModalResolverConflito';
 import { PainelCoordenador } from './components/PainelCoordenador';
 import { TrilhaAuditoriaLgpd } from './components/TrilhaAuditoriaLgpd';
 import { ModoTeste } from './components/ModoTeste';
 import { USUARIOS_TESTE } from './utils/usuariosTeste';
+import { LIMITE_RESERVAS_FUTURAS_PADRAO } from './utils/regrasAgendamento';
 import { Info } from 'lucide-react';
 
 export default function App() {
   // MODO TESTE (remover quando o SIGA integrar): identidade provisória para testar
-  // agendamento, coordenação e auditoria. O `perfil` ainda vale:1=Professor (limite de14
-  // dias),2=Coordenador (sem limite de data, pode cadastrar salas e resolver conflitos).
+  // agendamento, coordenação e auditoria. O `perfil` ainda vale: 1=Professor (15 dias,
+  // limite de reservas futuras), 2=Administrador (sem limites).
+  const [usuarios, setUsuarios] = useState(USUARIOS_TESTE);
   const [usuarioAtivo, setUsuarioAtivo] = useState(USUARIOS_TESTE[0]);
+  const [limiteAgendamentos, setLimiteAgendamentos] = useState(LIMITE_RESERVAS_FUTURAS_PADRAO);
   const trocarUsuarioTeste = (id) =>
-    setUsuarioAtivo(USUARIOS_TESTE.find((u) => u.id === id) || USUARIOS_TESTE[0]);
+    setUsuarioAtivo(usuarios.find((u) => u.id === id) || usuarios[0]);
 
   const [tabAtiva, setTabAtiva] = useState('mapa');
   const [laboratorios, setLaboratorios] = useState([]);
@@ -39,7 +41,6 @@ export default function App() {
   // Modais
   const [diaParaReserva, setDiaParaReserva] = useState(null); // { data, slots }
   const [diaInfo, setDiaInfo] = useState(null); // popup do dia: { data, slots, podeAgendar, motivo }
-  const [conflitoParaResolver, setConflitoParaResolver] = useState(null);
   const [adminSalaAberto, setAdminSalaAberto] = useState(false);
   const [mensagemSucesso, setMensagemSucesso] = useState('');
 
@@ -65,6 +66,20 @@ export default function App() {
 
     const logs = await api.getAuditoriasLgpd();
     setAuditorias(logs);
+
+    try {
+      const listaUsuarios = await api.getUsuarios();
+      setUsuarios(listaUsuarios);
+      setUsuarioAtivo(atual => {
+        const atualizado = listaUsuarios.find(u => u.id === atual?.id);
+        return atualizado ? { ...atual, ...atualizado } : atual;
+      });
+    } catch { /* mantém usuários carregados */ }
+
+    try {
+      const config = await api.getConfiguracaoAgendamento();
+      setLimiteAgendamentos(Number(config?.limiteAgendamentosFuturos) || LIMITE_RESERVAS_FUTURAS_PADRAO);
+    } catch { /* mantém limite padrão */ }
   };
 
   useEffect(() => {
@@ -155,22 +170,19 @@ export default function App() {
     setDiaInfo(null); // fecha também o popup do dia
     await carregarDados();
     const total = Array.isArray(criadas) ? criadas.length : 1;
-    const conflitos = Array.isArray(criadas) ? criadas.filter((r) => Number(r.status) === 2).length : 0;
-    if (conflitos > 0) {
-      exibirNotificacao(
-        `${total} agendamento(s) criado(s) para ${dados.finalidade} — ${conflitos} dia(s) já ocupado(s) ficaram Em conflito, aguardando mediação da coordenação.`
-      );
-    } else if (total > 1) {
+    if (total > 1) {
       exibirNotificacao(`${total} agendamentos criados para ${dados.finalidade}!`);
     } else {
       exibirNotificacao(`Reserva confirmada para ${dados.finalidade}!`);
     }
   };
 
-  const handleResolverConflito = async (reservaId, dados) => {
-    await api.resolverConflito(reservaId, dados);
-    await carregarDados();
-    exibirNotificacao('Conflito mediado com sucesso pela Coordenação!');
+  const handleUsuariosAtualizados = (lista) => {
+    setUsuarios(lista);
+    setUsuarioAtivo(atual => {
+      const atualizado = lista.find(u => u.id === atual?.id);
+      return atualizado ? { ...atual, ...atualizado } : atual;
+    });
   };
 
   const handleCancelarReserva = async (reservaId) => {
@@ -253,7 +265,9 @@ export default function App() {
             <PainelCoordenador
               reservas={reservas}
               usuario={usuarioAtivo}
-              onResolverConflito={(conflito) => setConflitoParaResolver(conflito)}
+              limiteAgendamentos={limiteAgendamentos}
+              onLimiteAtualizado={setLimiteAgendamentos}
+              onUsuariosAtualizados={handleUsuariosAtualizados}
               onCancelarReserva={handleCancelarReserva}
             />
           </div>
@@ -323,23 +337,15 @@ export default function App() {
           labNome={laboratorios.find(l => l.id === labSelecionadoId)?.nome || `Laboratório ${labSelecionadoId}`}
           usuario={usuarioAtivo}
           reservas={reservas}
+          limiteAgendamentos={limiteAgendamentos}
           onCarregarSlots={(idLab, data) => api.getDisponibilidade(idLab, data).then(r => r.slots)}
           onClose={() => setDiaParaReserva(null)}
           onSucesso={handleCriarReserva}
         />
       )}
 
-      {conflitoParaResolver && usuarioAtivo && (
-        <ModalResolverConflito
-          slot={conflitoParaResolver}
-          coordenador={usuarioAtivo}
-          onClose={() => setConflitoParaResolver(null)}
-          onSucesso={handleResolverConflito}
-        />
-      )}
-
       {/* Painel do modo teste (identidade provisória — remover na integração SIGA) */}
-      <ModoTeste usuarioId={usuarioAtivo.id} onTrocar={trocarUsuarioTeste} />
+      <ModoTeste usuarios={usuarios} usuarioId={usuarioAtivo.id} onTrocar={trocarUsuarioTeste} />
 
       <FooterFatec />
     </>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, Calendar, PlusCircle, CheckCircle, ShieldAlert, XCircle } from 'lucide-react';
+import { Clock, Calendar, PlusCircle, CheckCircle, XCircle } from 'lucide-react';
 import './GradeHorarios.css';
 
 export function GradeHorarios({
@@ -7,7 +7,6 @@ export function GradeHorarios({
   dataSelecionada,
   onMudarData,
   onAbrirReserva,
-  onResolverConflito,
   onCancelarReserva,
   usuarioAtivo
 }) {
@@ -95,14 +94,13 @@ export function GradeHorarios({
 
       <div className="slot-list">
         {slotsFiltrados.map((slot) => {
-          const ehConflito = slot.statusReserva === 2;
           const ehDono = slot.professorOcupante === usuarioAtivo.nome;
           const ehCoordenador = usuarioAtivo.perfil === 2;
 
           return (
             <div
               key={slot.slotId}
-              className={`slot-card ${slot.disponivel ? 'available' : ehConflito ? 'conflict' : 'occupied'}`}
+              className={`slot-card ${slot.disponivel ? 'available' : 'occupied'}`}
             >
               <div className="slot-card__time">
                 <Clock size={16} color="var(--cps-red)" />
@@ -123,18 +121,9 @@ export function GradeHorarios({
                 </div>
               ) : (
                 <div className="slot-occupied">
-                  {ehConflito ? (
-                    <div className="slot-conflict">
-                      <ShieldAlert size={14} className="alert-icon" />
-                      <span className="conflict-text">
-                        Conflito de Agendamento • Aguardando mediação institucional da Coordenação
-                      </span>
-                    </div>
-                  ) : (
-                    <div>
-                      Ocupado por: <strong>{slot.professorOcupante}</strong> • Disciplina: <em>"{slot.finalidadeOcupacao}"</em>
-                    </div>
-                  )}
+                  <div>
+                    Ocupado por: <strong>{slot.professorOcupante}</strong> • Disciplina: <em>"{slot.finalidadeOcupacao}"</em>
+                  </div>
                 </div>
               )}
 
@@ -148,15 +137,6 @@ export function GradeHorarios({
                   </button>
                 ) : (
                   <>
-                    {ehConflito && ehCoordenador && (
-                      <button
-                        className="action-btn btn-outline"
-                        onClick={() => onResolverConflito(slot)}
-                      >
-                        <ShieldAlert size={14} /> Resolver Conflito
-                      </button>
-                    )}
-
                     {(ehDono || ehCoordenador) && (
                       <button
                         className="action-btn btn-outline"

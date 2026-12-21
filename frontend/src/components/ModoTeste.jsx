@@ -2,7 +2,7 @@ import React from 'react';
 import { USUARIOS_TESTE } from '../utils/usuariosTeste';
 
 // Painel provisório de identidade (MODO TESTE) — remover na integração com o SIGA.
-export function ModoTeste({ usuarioId, onTrocar }) {
+export function ModoTeste({ usuarioId, onTrocar, usuarios = USUARIOS_TESTE }) {
   return (
     <div className="modo-teste" title="Modo teste — identidade provisória até a integração com o SIGA">
       <span className="modo-teste-badge">MODO TESTE</span>
@@ -13,9 +13,9 @@ export function ModoTeste({ usuarioId, onTrocar }) {
           onChange={(e) => onTrocar(e.target.value)}
           aria-label="Selecionar usuário de teste"
         >
-          {USUARIOS_TESTE.map((u) => (
+          {(usuarios || USUARIOS_TESTE).map((u) => (
             <option key={u.id} value={u.id}>
-              {u.nome} — {u.perfil === 2 ? 'Coordenador' : 'Professor'}
+              {u.nome} — {Number(u.perfil) === 2 ? 'Administrador' : 'Professor'}
             </option>
           ))}
         </select>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Calendar, Clock, AlertTriangle, ShieldCheck, User, ChevronDown, Trash2, Plus } from 'lucide-react';
-import { dentroDoPrazo, dataLimite, ehAdmin, strData, datasRecorrencia, LIMITE_DIAS_AGENDAMENTO } from '../utils/regrasAgendamento';
+import { dentroDoPrazo, dataLimite, ehAdmin, strData, datasRecorrencia, LIMITE_DIAS_AGENDAMENTO, LIMITE_RESERVAS_FUTURAS_PADRAO, contarReservasFuturas } from '../utils/regrasAgendamento';
 import { estiloLab } from './labCores';
 import { listarEquipamentos } from '../utils/equipamentos';
 import { api } from '../services/api';
@@ -14,7 +14,7 @@ const horaComMinutos = (valor, minutos) => {
   return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0') + ':00';
 };
 
-export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [], labNome, usuario, reservas = [], initialSlotId, onCarregarSlots, onClose, onSucesso }) {
+export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [], labNome, usuario, reservas = [], initialSlotId, limiteAgendamentos = LIMITE_RESERVAS_FUTURAS_PADRAO, onCarregarSlots, onClose, onSucesso }) {
   // labId nulo = veio do filtro "Todas as salas": a sala é escolhida aqui dentro
   // e a grade de horários da sala escolhida é carregada na troca.
   const [slots, setSlots] = useState(() => slotsIniciais || []);
@@ -39,9 +39,13 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
   const [quantidadeSemanas, setQuantidadeSemanas] = useState(1);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
+  const [permissaoNecessaria, setPermissaoNecessaria] = useState(false);
+  const [solicitacaoEnviada, setSolicitacaoEnviada] = useState(false);
+  const [solicitandoPermissao, setSolicitandoPermissao] = useState(false);
   // 'form' = preenchimento | 'resumo' = resumo (somente leitura) com modo edição
   const [etapa, setEtapa] = useState('form');
   const [editando, setEditando] = useState(false);
+  const admin = ehAdmin(usuario);
 
   // No modo "Todas as salas" (labId nulo), carrega a grade da sala escolhida.
   useEffect(() => {
@@ -101,10 +105,14 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
     : '';
   const textoHorario = slotSelecionado ? `${horaInicioFmt} às ${horaFimFmt}` : 'Não selecionado';
 
-  // Datas que serão efetivamente criadas (mesma regra do backend) — exibidas no form
-  const datasCriacao = recorrente ? datasRecorrencia(data, quantidadeSemanas) : [data];
+  // Datas que serão efetivamente criadas (mesma regra do backend) — exibidas no form.
+  // Admin mantém a recorrência antiga; professor repete apenas o mesmo dia da semana seguinte.
+  const datasCriacao = recorrente
+    ? datasRecorrencia(data, admin ? quantidadeSemanas : 1, admin)
+    : [data];
   const ultimaDataCriacao = datasCriacao[datasCriacao.length - 1] || data;
   const foraDaJanela = !dentroDoPrazo(ultimaDataCriacao, usuario);
+  const reservasFuturasUsuario = contarReservasFuturas(reservas, usuario?.id);
 
   // Equipamentos EXCLUSIVOS já reservados por outro professor no intervalo escolhido
   // (considera todas as datas da recorrência). Eles ficam indisponíveis no dropdown.
@@ -204,9 +212,29 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
       });
       onClose();
     } catch (err) {
-      setErro(err.message || 'Erro ao processar reserva.');
+      const msg = err.message || 'Erro ao processar reserva.';
+      setErro(msg);
+      setPermissaoNecessaria(/limite|permiss[aã]o ao administrador/i.test(msg));
+      setSolicitacaoEnviada(false);
     } finally {
       setCarregando(false);
+    }
+  };
+
+  const solicitarPermissao = async () => {
+    setSolicitandoPermissao(true);
+    setErro('');
+    try {
+      await api.solicitarPermissao({
+        usuarioId: usuario.id,
+        justificativa: `Solicitação para agendar além do limite de ${limiteAgendamentos} reservas futuras.`
+      });
+      setPermissaoNecessaria(false);
+      setSolicitacaoEnviada(true);
+    } catch (err) {
+      setErro(err.message || 'Não foi possível enviar a solicitação ao administrador.');
+    } finally {
+      setSolicitandoPermissao(false);
     }
   };
 
@@ -592,7 +620,17 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
         <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{usuario.email}</div>
       </div>
 
-      {/* Opção de Agendamento Recorrente — Limite de 2 semanas (janela de 14 dias) */}
+      {!admin && (
+        <div style={{
+          background: 'var(--bg-subtle)', border: '1px solid var(--border-light)',
+          borderRadius: 'var(--radius-md)', padding: '10px 14px', marginBottom: '16px',
+          fontSize: '0.78rem', color: 'var(--text-secondary)'
+        }}>
+          Reservas futuras agendadas: <strong>{reservasFuturasUsuario}</strong> de <strong>{limiteAgendamentos}</strong> permitidas para professores.
+        </div>
+      )}
+
+      {/* Recorrência: admin mantém a opção antiga; professor repete apenas o mesmo dia da semana seguinte */}
       <div style={{
         background: '#FFFBFB',
         border: '1px solid #FEE2E2',
@@ -607,29 +645,39 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
             onChange={(e) => setRecorrente(e.target.checked)}
             style={{ width: 16, height: 16, accentColor: 'var(--cps-red)' }}
           />
-          Deseja repetir este horário nos dias úteis (seg–sex)?
+          {admin
+            ? 'Deseja repetir este horário nos dias úteis (seg–sex)?'
+            : 'Repetir também no mesmo dia da semana que vem?'}
         </label>
 
         {recorrente && (
           <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px dashed var(--border-occupied)' }}>
-            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '6px' }}>
-              Período da recorrência (limite máximo: 2 semanas):
-            </label>
-            <select
-              value={quantidadeSemanas}
-              onChange={(e) => setQuantidadeSemanas(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-light)',
-                fontSize: '0.85rem',
-                fontWeight: 600
-              }}
-            >
-              <option value="1">1 semana (até o mesmo dia da próxima semana)</option>
-              <option value="2">2 semanas (até +14 dias — limite máximo)</option>
-            </select>
+            {admin ? (
+              <>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '6px' }}>
+                  Período da recorrência (limite máximo: 2 semanas):
+                </label>
+                <select
+                  value={quantidadeSemanas}
+                  onChange={(e) => setQuantidadeSemanas(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-light)',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <option value="1">1 semana (até o mesmo dia da próxima semana)</option>
+                  <option value="2">2 semanas (até +14 dias — limite máximo)</option>
+                </select>
+              </>
+            ) : (
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                A repetição será apenas no mesmo dia da semana seguinte.
+              </div>
+            )}
 
             <div style={{
               display: 'flex',
@@ -649,14 +697,16 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
             </div>
             {foraDaJanela && (
               <div style={{ fontSize: '0.75rem', color: 'var(--color-danger-text)', fontWeight: 700, marginTop: '6px' }}>
-                ⚠ Estas datas ultrapassam a janela de {LIMITE_DIAS_AGENDAMENTO} dias — reduza o período da recorrência.
+                ⚠ {admin ? `Estas datas ultrapassam a janela de ${LIMITE_DIAS_AGENDAMENTO} dias — reduza o período da recorrência.` : `A data da próxima semana ultrapassa a janela de ${LIMITE_DIAS_AGENDAMENTO} dias.`}
               </div>
             )}
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--color-danger-text)', marginTop: '6px' }}>
               <ShieldCheck size={14} />
               <span>
-                Regra institucional: professores podem agendar com até {LIMITE_DIAS_AGENDAMENTO} dias de antecedência — por isso o agendamento recorrente é limitado a 2 semanas.
+                {admin
+                  ? `Administrador mantém a recorrência antiga (até 2 semanas). Professores têm janela de ${LIMITE_DIAS_AGENDAMENTO} dias.`
+                  : `Professores podem agendar com até ${LIMITE_DIAS_AGENDAMENTO} dias de antecedência e repetir apenas o mesmo dia da semana seguinte.`}
               </span>
             </div>
           </div>
@@ -712,6 +762,30 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
             }}>
               <AlertTriangle size={18} />
               <span>{erro}</span>
+            </div>
+          )}
+
+          {permissaoNecessaria && (
+            <div style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
+              flexWrap: 'wrap', background: 'var(--bg-conflict)', border: '1px solid var(--border-conflict)',
+              borderRadius: 'var(--radius-md)', padding: '12px 16px', marginBottom: '16px',
+              fontSize: '0.8rem', color: 'var(--color-conflict-text)'
+            }}>
+              <span>Se o administrador aprovar, você poderá fazer uma reserva extra além do limite.</span>
+              <button type="button" className="btn-cps" onClick={solicitarPermissao} disabled={solicitandoPermissao}>
+                {solicitandoPermissao ? 'Enviando...' : 'Solicitar permissão ao Administrador'}
+              </button>
+            </div>
+          )}
+
+          {solicitacaoEnviada && (
+            <div style={{
+              background: 'var(--bg-available)', border: '1px solid var(--border-available)',
+              borderRadius: 'var(--radius-md)', padding: '12px 16px', marginBottom: '16px',
+              fontSize: '0.82rem', color: 'var(--color-available-text)', fontWeight: 600
+            }}>
+              Solicitação enviada ao administrador. Após a aprovação, tente confirmar a reserva novamente.
             </div>
           )}
 

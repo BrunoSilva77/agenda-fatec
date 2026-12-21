@@ -1,29 +1,31 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { ShieldAlert, AlertTriangle, Filter, Package, Plus, Trash2 } from 'lucide-react';
+import { ShieldAlert, Filter, Package, Plus, Trash2, Users, Settings, Check, X, KeyRound } from 'lucide-react';
 import { api } from '../services/api';
+import { contarReservasFuturas, LIMITE_RESERVAS_FUTURAS_PADRAO } from '../utils/regrasAgendamento';
 
-// Rótulos e cores dos status (enum StatusReserva do domínio)
+// Rótulos dos status (sem opção de conflito)
 const STATUS_RESERVA = [
   { valor: '', rotulo: 'Todos os status' },
   { valor: '1', rotulo: 'Confirmada' },
-  { valor: '2', rotulo: 'Em Conflito' },
   { valor: '3', rotulo: 'Cancelada' }
 ];
+
+const statusNormalizado = (status) => (Number(status) === 3 ? 3 : 1);
 
 const estiloStatus = (status) => ({
   padding: '2px 8px',
   borderRadius: '12px',
   fontWeight: 700,
   fontSize: '0.72rem',
-  background: status === 1 ? 'var(--bg-available)' : status === 2 ? 'var(--bg-conflict)' : 'var(--bg-subtle)',
-  color: status === 1 ? 'var(--color-available)' : status === 2 ? 'var(--color-conflict)' : 'var(--text-muted)'
+  background: status === 3 ? 'var(--bg-subtle)' : 'var(--bg-available)',
+  color: status === 3 ? 'var(--text-muted)' : 'var(--color-available)'
 });
 
-const rotuloStatus = (status) =>
-  status === 1 ? 'Confirmada' : status === 2 ? 'Em Conflito' : 'Cancelada';
+const rotuloStatus = (status) => (status === 3 ? 'Cancelada' : 'Confirmada');
 
-// Data local (AAAA-MM-DD) de um horário vindo da API — evita o deslocamento
-// de fuso que new Date().toISOString() causa perto da meia-noite.
+const rotuloSolicitacao = (status) =>
+  status === 1 ? 'Pendente' : status === 2 ? 'Aprovada' : 'Recusada';
+
 const dataLocal = (iso) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -40,22 +42,47 @@ const estiloCampo = {
   background: 'var(--bg-surface)'
 };
 
-export function PainelCoordenador({ reservas, usuario, onResolverConflito, onCancelarReserva }) {
-  // Filtros do "Mapa Geral". Por padrão abre com tudo visível (inclusive as
-  // canceladas) — o checkbox só oculta quando a coordenação quiser reduzir o ruído.
+export function PainelCoordenador({
+  reservas,
+  usuario,
+  limiteAgendamentos = LIMITE_RESERVAS_FUTURAS_PADRAO,
+  onLimiteAtualizado,
+  onUsuariosAtualizados,
+  onCancelarReserva
+}) {
+  // Filtros do "Mapa Geral"
   const [filtroStatus, setFiltroStatus] = useState('');
   const [dataDe, setDataDe] = useState('');
   const [dataAte, setDataAte] = useState('');
   const [ocultarCanceladas, setOcultarCanceladas] = useState(false);
 
-  // Catálogo de equipamentos das aulas — Coordenação adiciona/remove itens
-  // (o backend valida o perfil 2 e bloqueia remoção de item em uso por reserva ativa).
+  // Catálogo de equipamentos
   const [catalogo, setCatalogo] = useState([]);
   const [novoNome, setNovoNome] = useState('');
   const [novoDetalhe, setNovoDetalhe] = useState('');
   const [novoExclusivo, setNovoExclusivo] = useState(false);
   const [erroCatalogo, setErroCatalogo] = useState('');
   const [catCarregando, setCatCarregando] = useState(true);
+
+  // Permissões de usuários
+  const [usuarios, setUsuarios] = useState([]);
+  const [perfisEditados, setPerfisEditados] = useState({});
+  const [usuariosCarregando, setUsuariosCarregando] = useState(true);
+  const [erroUsuarios, setErroUsuarios] = useState('');
+  const [salvandoPerfilId, setSalvandoPerfilId] = useState(null);
+
+  // Limite configurável de reservas futuras
+  const [limiteInput, setLimiteInput] = useState(String(limiteAgendamentos));
+  const [erroLimite, setErroLimite] = useState('');
+  const [salvandoLimite, setSalvandoLimite] = useState(false);
+
+  // Solicitações de permissão
+  const [solicitacoes, setSolicitacoes] = useState([]);
+  const [erroSolicitacoes, setErroSolicitacoes] = useState('');
+
+  useEffect(() => {
+    setLimiteInput(String(limiteAgendamentos));
+  }, [limiteAgendamentos]);
 
   useEffect(() => {
     let ativo = true;
@@ -68,6 +95,35 @@ export function PainelCoordenador({ reservas, usuario, onResolverConflito, onCan
       .catch(() => { if (ativo) setCatCarregando(false); });
     return () => { ativo = false; };
   }, []);
+
+  const aplicarUsuarios = (lista) => {
+    const segura = Array.isArray(lista) ? lista : [];
+    setUsuarios(segura);
+    setPerfisEditados(Object.fromEntries(segura.map(u => [u.id, String(u.perfil)])));
+    if (onUsuariosAtualizados) onUsuariosAtualizados(segura);
+  };
+
+  useEffect(() => {
+    let ativo = true;
+    Promise.all([
+      api.getUsuarios(),
+      api.getSolicitacoesPermissao(usuario?.id)
+    ])
+      .then(([listaUsuarios, listaSolicitacoes]) => {
+        if (!ativo) return;
+        setUsuarios(Array.isArray(listaUsuarios) ? listaUsuarios : []);
+        setPerfisEditados(Object.fromEntries((listaUsuarios || []).map(u => [u.id, String(u.perfil)])));
+        setSolicitacoes(Array.isArray(listaSolicitacoes) ? listaSolicitacoes : []);
+        setUsuariosCarregando(false);
+      })
+      .catch((err) => {
+        if (!ativo) return;
+        setErroUsuarios(err.message || 'Não foi possível carregar os usuários.');
+        setErroSolicitacoes(err.message || 'Não foi possível carregar as solicitações.');
+        setUsuariosCarregando(false);
+      });
+    return () => { ativo = false; };
+  }, [usuario?.id]);
 
   const recarregarCatalogo = async () => {
     const lista = await api.getEquipamentos();
@@ -104,13 +160,64 @@ export function PainelCoordenador({ reservas, usuario, onResolverConflito, onCan
     }
   };
 
-  const conflitos = reservas.filter(r => r.status === 2);
-  const confirmadas = reservas.filter(r => r.status === 1);
+  const salvarPerfil = async (u) => {
+    setErroUsuarios('');
+    const novoPerfil = Number(perfisEditados[u.id] ?? u.perfil);
+    if (novoPerfil === Number(u.perfil)) return;
+    setSalvandoPerfilId(u.id);
+    try {
+      await api.alterarPerfilUsuario(u.id, novoPerfil, usuario?.id);
+      const lista = await api.getUsuarios();
+      aplicarUsuarios(lista);
+    } catch (err) {
+      setErroUsuarios(err.message || 'Não foi possível alterar a permissão.');
+    } finally {
+      setSalvandoPerfilId(null);
+    }
+  };
+
+  const salvarLimite = async () => {
+    setErroLimite('');
+    const valor = Number(limiteInput);
+    if (!Number.isInteger(valor) || valor < 1 || valor > 999) {
+      setErroLimite('Informe um número inteiro entre 1 e 999.');
+      return;
+    }
+    setSalvandoLimite(true);
+    try {
+      const config = await api.atualizarConfiguracaoAgendamento(valor, usuario?.id);
+      const novoLimite = Number(config?.limiteAgendamentosFuturos) || valor;
+      setLimiteInput(String(novoLimite));
+      if (onLimiteAtualizado) onLimiteAtualizado(novoLimite);
+    } catch (err) {
+      setErroLimite(err.message || 'Não foi possível salvar o limite.');
+    } finally {
+      setSalvandoLimite(false);
+    }
+  };
+
+  const resolverSolicitacao = async (solicitacao, aprovar) => {
+    setErroSolicitacoes('');
+    try {
+      await api.resolverSolicitacaoPermissao(solicitacao.id, {
+        administradorId: usuario?.id,
+        aprovar
+      });
+      const lista = await api.getSolicitacoesPermissao(usuario?.id);
+      setSolicitacoes(Array.isArray(lista) ? lista : []);
+    } catch (err) {
+      setErroSolicitacoes(err.message || 'Não foi possível resolver a solicitação.');
+    }
+  };
+
+  const confirmadas = reservas.filter(r => statusNormalizado(r.status) === 1);
+  const pendentes = solicitacoes.filter(s => Number(s.status) === 1);
 
   const reservasFiltradas = useMemo(() => {
     return reservas.filter(r => {
-      if (ocultarCanceladas && r.status === 3) return false;
-      if (filtroStatus !== '' && String(r.status) !== filtroStatus) return false;
+      const st = statusNormalizado(r.status);
+      if (ocultarCanceladas && st === 3) return false;
+      if (filtroStatus !== '' && String(st) !== filtroStatus) return false;
 
       const dia = dataLocal(r.dataInicio);
       if (dataDe && dia < dataDe) return false;
@@ -131,87 +238,197 @@ export function PainelCoordenador({ reservas, usuario, onResolverConflito, onCan
 
   return (
     <div style={{ background: 'var(--bg-surface)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-light)', padding: '24px', boxShadow: 'var(--shadow-sm)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', paddingBottom: '16px', borderBottom: '1px solid var(--border-light)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', paddingBottom: '16px', borderBottom: '1px solid var(--border-light)', gap: 16, flexWrap: 'wrap' }}>
         <div>
           <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <ShieldAlert size={22} color="var(--cps-red)" /> Painel de Governança e Mediação da Coordenação
+            <ShieldAlert size={22} color="var(--cps-red)" /> Painel Administrativo
           </h2>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-            Área institucional restrita para supervisão das salas de aula, arbitragem de atritos e garantia da isonomia docente.
+            Gestão de permissões, limites de agendamento, solicitações, equipamentos e reservas.
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: '12px' }}>
-          <div style={{ background: '#FEF3C7', border: '1px solid var(--border-conflict)', padding: '6px 14px', borderRadius: 'var(--radius-md)', textAlign: 'center' }}>
-            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-conflict-strong)', display: 'block' }}>Conflitos Pendentes</span>
-            <span style={{ fontSize: '1.2rem', fontWeight: 900, color: 'var(--color-conflict-strong)' }}>{conflitos.length}</span>
-          </div>
           <div style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-light)', padding: '6px 14px', borderRadius: 'var(--radius-md)', textAlign: 'center' }}>
             <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block' }}>Reservas Ativas</span>
             <span style={{ fontSize: '1.2rem', fontWeight: 900, color: 'var(--text-primary)' }}>{confirmadas.length}</span>
           </div>
+          <div style={{ background: '#FEF3C7', border: '1px solid var(--border-conflict)', padding: '6px 14px', borderRadius: 'var(--radius-md)', textAlign: 'center' }}>
+            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-conflict-strong)', display: 'block' }}>Solicitações Pendentes</span>
+            <span style={{ fontSize: '1.2rem', fontWeight: 900, color: 'var(--color-conflict-strong)' }}>{pendentes.length}</span>
+          </div>
         </div>
       </div>
 
-      {/* Seção de Conflitos para Mediação */}
+      {/* Permissões de usuários */}
       <div style={{ marginBottom: '32px' }}>
-        <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-conflict-strong)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <AlertTriangle size={18} /> Situações de Conflito Requerendo Arbitragem
+        <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Users size={18} color="var(--cps-red)" /> Permissões de Usuários
         </h3>
-
-        {conflitos.length === 0 ? (
-          <div style={{ padding: '24px', textAlign: 'center', background: '#F8FAFC', borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-light)', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Nenhum conflito de agendamento detectado no momento. Todas as salas operam regularmente.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {conflitos.map(conflito => (
-              <div key={conflito.id} style={{ background: 'var(--bg-conflict)', border: '1px solid var(--border-conflict)', borderRadius: 'var(--radius-md)', padding: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 800, color: 'var(--color-conflict-strong)', fontSize: '0.95rem' }}>{conflito.laboratorioNome}</span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      • {new Date(conflito.dataInicio).toLocaleString('pt-BR')} até {new Date(conflito.dataFim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+        <div style={{ background: '#F8FAFC', border: '1px solid var(--border-light)', borderRadius: 'var(--radius-md)', padding: '16px' }}>
+          {usuariosCarregando ? (
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', padding: '8px 0' }}>Carregando usuários…</div>
+          ) : usuarios.length === 0 ? (
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', padding: '8px 0' }}>Nenhum usuário encontrado.</div>
+          ) : (
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {usuarios.map(u => {
+                const ehProprio = u.id === usuario?.id;
+                const perfilAtual = Number(u.perfil);
+                const perfilEditado = Number(perfisEditados[u.id] ?? perfilAtual);
+                const futuras = contarReservasFuturas(reservas, u.id);
+                return (
+                  <li key={u.id} style={{
+                    display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap',
+                    background: 'var(--bg-surface)', border: '1px solid var(--border-light)',
+                    borderRadius: 'var(--radius-md)', padding: '10px 14px'
+                  }}>
+                    <span style={{ flex: '1 1 220px', minWidth: 0 }}>
+                      <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>{u.nome}</strong>
+                      <small style={{ display: 'block', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                        {u.email} · {futuras} reserva(s) futura(s)
+                      </small>
                     </span>
-                  </div>
-                  <div style={{ fontSize: '0.82rem', marginTop: '4px', color: '#78350F' }}>
-                    Docente Solicitante: <strong>{conflito.usuarioNome}</strong> ({conflito.usuarioEmail})
-                  </div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--color-conflict-text)', marginTop: '2px' }}>
-                    Motivo do atrito: <em>"{conflito.justificativa || 'Tentativa de reserva simultânea no mesmo intervalo.'}"</em>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    className="btn-cps"
-                    style={{ background: 'var(--bg-conflict-strong)', padding: '8px 14px', fontSize: '0.8rem' }}
-                    onClick={() => onResolverConflito({
-                      reservaId: conflito.id,
-                      horaInicio: new Date(conflito.dataInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-                      horaFim: new Date(conflito.dataFim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-                      descricao: conflito.finalidade,
-                      professorOcupante: conflito.usuarioNome,
-                      finalidadeOcupacao: conflito.finalidade
-                    })}
-                  >
-                    Arbitrar Conflito
-                  </button>
-                  <button
-                    className="btn-outline"
-                    style={{ color: 'var(--color-danger)', borderColor: 'var(--border-danger)', padding: '8px 12px', fontSize: '0.8rem' }}
-                    onClick={() => onCancelarReserva(conflito.id)}
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+                    <select
+                      value={String(perfilEditado)}
+                      onChange={e => setPerfisEditados(prev => ({ ...prev, [u.id]: e.target.value }))}
+                      disabled={ehProprio || salvandoPerfilId === u.id}
+                      style={{ ...estiloCampo, opacity: ehProprio ? 0.65 : 1 }}
+                      aria-label={`Permissão de ${u.nome}`}
+                    >
+                      <option value="1">Professor</option>
+                      <option value="2">Administrador</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-cps"
+                      onClick={() => salvarPerfil(u)}
+                      disabled={ehProprio || salvandoPerfilId === u.id || perfilEditado === perfilAtual}
+                      style={{ padding: '7px 12px', fontSize: '0.76rem', opacity: (ehProprio || perfilEditado === perfilAtual) ? 0.55 : 1 }}
+                      title={ehProprio ? 'Não é possível alterar a própria permissão' : 'Salvar nova permissão'}
+                    >
+                      {salvandoPerfilId === u.id ? 'Salvando...' : 'Salvar'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {erroUsuarios && (
+            <div style={{ marginTop: '10px', fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-danger-text)' }}>
+              {erroUsuarios}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Catálogo de Equipamentos — Coordenação adiciona/remove itens das aulas */}
+      {/* Limite de agendamentos futuros */}
+      <div style={{ marginBottom: '32px' }}>
+        <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Settings size={18} color="var(--cps-red)" /> Limite de Agendamentos Futuros
+        </h3>
+        <div style={{ background: '#F8FAFC', border: '1px solid var(--border-light)', borderRadius: 'var(--radius-md)', padding: '16px', display: 'flex', alignItems: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+            Número máximo de reservas futuras por professor
+            <input
+              type="number"
+              min="1"
+              max="999"
+              value={limiteInput}
+              onChange={e => setLimiteInput(e.target.value)}
+              style={{ ...estiloCampo, width: 170 }}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn-cps"
+            onClick={salvarLimite}
+            disabled={salvandoLimite}
+            style={{ padding: '9px 16px', fontSize: '0.8rem' }}
+          >
+            {salvandoLimite ? 'Salvando...' : 'Salvar limite'}
+          </button>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', paddingBottom: 8 }}>
+            Administradores não têm limite. Ao atingir o limite, o professor pode solicitar permissão ao administrador.
+          </span>
+          {erroLimite && (
+            <div style={{ flexBasis: '100%', fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-danger-text)' }}>
+              {erroLimite}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Solicitações de permissão */}
+      <div style={{ marginBottom: '32px' }}>
+        <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <KeyRound size={18} color="var(--cps-red)" /> Solicitações de Permissão
+        </h3>
+        <div style={{ background: '#F8FAFC', border: '1px solid var(--border-light)', borderRadius: 'var(--radius-md)', padding: '16px' }}>
+          {solicitacoes.length === 0 ? (
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', padding: '8px 0' }}>
+              Nenhuma solicitação de permissão registrada.
+            </div>
+          ) : (
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {solicitacoes.map(s => {
+                const pendente = Number(s.status) === 1;
+                return (
+                  <li key={s.id} style={{
+                    display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap',
+                    background: 'var(--bg-surface)', border: '1px solid var(--border-light)',
+                    borderRadius: 'var(--radius-md)', padding: '10px 14px'
+                  }}>
+                    <span style={{ flex: '1 1 240px', minWidth: 0 }}>
+                      <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>{s.usuarioNome}</strong>
+                      <small style={{ display: 'block', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                        {s.justificativa || 'Solicitação para agendar além do limite.'}
+                        {' · '}
+                        {new Date(s.criadaEm).toLocaleString('pt-BR')}
+                      </small>
+                    </span>
+                    <span style={{
+                      fontSize: '0.68rem', fontWeight: 800, padding: '3px 9px', borderRadius: '12px',
+                      background: pendente ? 'var(--bg-conflict)' : 'var(--bg-subtle)',
+                      color: pendente ? 'var(--color-conflict-strong)' : 'var(--text-secondary)',
+                      border: `1px solid ${pendente ? 'var(--border-conflict)' : 'var(--border-light)'}`
+                    }}>
+                      {rotuloSolicitacao(Number(s.status))}
+                    </span>
+                    {pendente && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn-cps"
+                          onClick={() => resolverSolicitacao(s, true)}
+                          style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '7px 11px', fontSize: '0.75rem' }}
+                        >
+                          <Check size={13} /> Aprovar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-outline"
+                          onClick={() => resolverSolicitacao(s, false)}
+                          style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '7px 11px', fontSize: '0.75rem', color: 'var(--color-danger)', borderColor: 'var(--border-danger)' }}
+                        >
+                          <X size={13} /> Recusar
+                        </button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {erroSolicitacoes && (
+            <div style={{ marginTop: '10px', fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-danger-text)' }}>
+              {erroSolicitacoes}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Catálogo de Equipamentos */}
       <div style={{ marginBottom: '32px' }}>
         <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Package size={18} color="var(--cps-red)" /> Equipamentos Disponíveis para as Aulas
@@ -273,7 +490,6 @@ export function PainelCoordenador({ reservas, usuario, onResolverConflito, onCan
             </ul>
           )}
 
-          {/* Formulário de cadastro de novo item */}
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)', flex: '1 1 180px' }}>
               Nome do equipamento
@@ -337,8 +553,6 @@ export function PainelCoordenador({ reservas, usuario, onResolverConflito, onCan
           </span>
         </div>
 
-        {/* Filtros — Status e Período. O checkbox de canceladas mantém a visão
-            completa por padrão e só esconde quando solicitado. */}
         <div style={{
           display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap',
           padding: '12px 14px', marginBottom: '14px',
@@ -413,33 +627,36 @@ export function PainelCoordenador({ reservas, usuario, onResolverConflito, onCan
               </tr>
             </thead>
             <tbody>
-              {reservasFiltradas.map((res) => (
-                <tr key={res.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                  <td style={{ padding: '10px 12px', fontWeight: 700 }}>{res.laboratorioNome}</td>
-                  <td style={{ padding: '10px 12px' }}>
-                    {new Date(res.dataInicio).toLocaleDateString('pt-BR')}{' '}
-                    {new Date(res.dataInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} às{' '}
-                    {new Date(res.dataFim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                  </td>
-                  <td style={{ padding: '10px 12px' }}>{res.usuarioNome}</td>
-                  <td style={{ padding: '10px 12px' }}>{res.finalidade}</td>
-                  <td style={{ padding: '10px 12px' }}>
-                    <span style={estiloStatus(res.status)}>
-                      {rotuloStatus(res.status)}
-                    </span>
-                  </td>
-                  <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                    {res.status !== 3 && (
-                      <button
-                        onClick={() => onCancelarReserva(res.id)}
-                        style={{ background: 'transparent', color: 'var(--color-danger)', fontSize: '0.75rem', fontWeight: 600 }}
-                      >
-                        Revogar
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {reservasFiltradas.map((res) => {
+                const st = statusNormalizado(res.status);
+                return (
+                  <tr key={res.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                    <td style={{ padding: '10px 12px', fontWeight: 700 }}>{res.laboratorioNome}</td>
+                    <td style={{ padding: '10px 12px' }}>
+                      {new Date(res.dataInicio).toLocaleDateString('pt-BR')}{' '}
+                      {new Date(res.dataInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} às{' '}
+                      {new Date(res.dataFim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                    </td>
+                    <td style={{ padding: '10px 12px' }}>{res.usuarioNome}</td>
+                    <td style={{ padding: '10px 12px' }}>{res.finalidade}</td>
+                    <td style={{ padding: '10px 12px' }}>
+                      <span style={estiloStatus(st)}>
+                        {rotuloStatus(st)}
+                      </span>
+                    </td>
+                    <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                      {st !== 3 && (
+                        <button
+                          onClick={() => onCancelarReserva(res.id)}
+                          style={{ background: 'transparent', color: 'var(--color-danger)', fontSize: '0.75rem', fontWeight: 600 }}
+                        >
+                          Revogar
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

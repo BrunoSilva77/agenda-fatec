@@ -25,6 +25,7 @@ builder.Services.AddScoped<IReservaService, ReservaService>();
 builder.Services.AddScoped<ILaboratorioService, LaboratorioService>();
 builder.Services.AddScoped<IAuditoriaService, AuditoriaService>();
 builder.Services.AddScoped<IEquipamentoService, EquipamentoService>();
+builder.Services.AddScoped<IAdminService, AdminService>();
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -57,6 +58,31 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<AgendaFatecDbContext>();
     db.Database.EnsureCreated();
 
+    // Bancos já existentes não recebem tabelas novas do EnsureCreated.
+    if (db.Database.IsRelational())
+    {
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS `ConfiguracoesAgendamento` (
+                `Id` int NOT NULL,
+                `LimiteAgendamentosFuturos` int NOT NULL,
+                `AtualizadoEm` datetime(6) NULL,
+                PRIMARY KEY (`Id`)
+            ) CHARACTER SET=utf8mb4;");
+
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS `SolicitacoesPermissao` (
+                `Id` char(36) NOT NULL,
+                `UsuarioId` char(36) NOT NULL,
+                `Status` int NOT NULL,
+                `CriadaEm` datetime(6) NOT NULL,
+                `ProcessadaPorAdminId` char(36) NULL,
+                `ProcessadaEm` datetime(6) NULL,
+                `UtilizadaEm` datetime(6) NULL,
+                `Justificativa` varchar(500) NULL,
+                PRIMARY KEY (`Id`),
+                KEY `IX_SolicitacoesPermissao_UsuarioId` (`UsuarioId`)
+            ) CHARACTER SET=utf8mb4;");
+    }
 }
 
 if (app.Environment.IsDevelopment())

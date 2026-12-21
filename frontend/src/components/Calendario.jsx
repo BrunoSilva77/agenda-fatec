@@ -161,8 +161,7 @@ export function Calendario({
   const tituloReserva = (r) => {
     const ini = String(r.dataInicio || '').slice(11, 16);
     const fim = String(r.dataFim || '').slice(11, 16);
-    const conflito = Number(r.status) === 2 ? ' · Em conflito' : '';
-    return `${ini}–${fim} · ${r.finalidade || ''} — ${r.usuarioNome || ''} (${labNome(r.laboratorioId)})${conflito}`;
+    return `${ini}–${fim} · ${r.finalidade || ''} — ${r.usuarioNome || ''} (${labNome(r.laboratorioId)})`;
   };
 
   const mesNome = foco.toLocaleDateString('pt-BR', { month: 'long' });
@@ -197,7 +196,7 @@ export function Calendario({
   };
 
   const nota = admin
-    ? 'Coordenação não tem limite de antecedência. Clique num dia para consultar ou criar agendamentos; reservas em conflito aguardam mediação.'
+    ? 'Administrador não tem limite de antecedência. Clique num dia para consultar ou criar agendamentos.'
     : `Professores podem reservar com até ${LIMITE_DIAS_AGENDAMENTO} dias de antecedência. Clique num dia para consultar ou agendar; dias hachurados estão fora do prazo.`;
 
   // ---------- VISÃO MÊS ----------
@@ -251,13 +250,12 @@ export function Calendario({
                 {livre && <i className="gc-free" title="Disponível" />}
 
                 {lista.slice(0, 3).map((r) => {
-                  const conf = Number(r.status) === 2;
                   const m = minutos(r.dataInicio);
                   return (
                     <span
                       key={r.id}
-                      className={`gc-chip ${conf ? 'gc-chip-conf' : ''}`}
-                      style={conf ? undefined : { backgroundColor: corDe(r).solid }}
+                      className="gc-chip"
+                      style={{ backgroundColor: corDe(r).solid }}
                       title={tituloReserva(r)}
                     >
                       {m === null ? '' : `${hhmm(m)} `}{r.usuarioNome || 'Professor'}
@@ -328,7 +326,6 @@ export function Calendario({
                 onClick={() => onSelecionarDia(key)}
               >
                 {blocos.map((ev) => {
-                  const conf = Number(ev.r.status) === 2;
                   const altura = ((ev.fim - ev.ini) / 60) * PX_HORA;
                   const compacto = altura < 38;
                   const largura = 100 / ev.total;
@@ -336,7 +333,7 @@ export function Calendario({
                     <button
                       key={ev.r.id}
                       type="button"
-                      className={`gc-ev ${conf ? 'gc-ev-conf' : ''} ${compacto ? 'gc-ev-min' : ''}`}
+                      className={`gc-ev ${compacto ? 'gc-ev-min' : ''}`}
                       style={{
                         top: ((ev.ini - HORA_INI * 60) / 60) * PX_HORA,
                         height: Math.max(altura - 2, 16),
@@ -344,7 +341,7 @@ export function Calendario({
                         // Visão Dia: bloco colado no tamanho do texto, sem preencher a coluna.
                         width: vista === 'dia' ? 'fit-content' : `calc(${largura}% - 4px)`,
                         maxWidth: vista === 'dia' ? 300 : undefined,
-                        backgroundColor: conf ? undefined : corDe(ev.r).solid,
+                        backgroundColor: corDe(ev.r).solid,
                       }}
                       onClick={(e) => { e.stopPropagation(); onSelecionarDia(key); }}
                       title={tituloReserva(ev.r)}
@@ -510,7 +507,6 @@ export function Calendario({
 
           <div className="gc-legend">
             <span><i className="gc-dot-livre" /> Disponível</span>
-            <span><i className="gc-dot-conf" /> Em conflito</span>
             <span><i className="gc-dot-hoje" /> Hoje</span>
             {!admin && <span><i className="gc-dot-limite" /> Fora do prazo ({LIMITE_DIAS_AGENDAMENTO} dias)</span>}
             <span className="gc-legend-note">A cor do bloco é a cor da sala.</span>
