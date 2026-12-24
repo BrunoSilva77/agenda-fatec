@@ -39,6 +39,30 @@ public class LaboratoriosController : ControllerBase
     }
 
     /// <summary>
+    /// Atualiza os dados de uma sala existente (nome, capacidade, perfil, cor e e-mails de notificação).
+    /// Restrito à Coordenação/Administração.
+    /// </summary>
+    [HttpPut("{id:int}")]
+    [ProducesResponseType(typeof(LaboratorioDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Atualizar(int id, [FromBody] AtualizarLaboratorioDto dto)
+    {
+        var ipOrigem = HttpContext.Connection.RemoteIpAddress?.ToString();
+        try
+        {
+            var laboratorio = await _laboratorioService.AtualizarAsync(id, dto, ipOrigem);
+            return Ok(laboratorio);
+        }
+        catch (ArgumentException ex) { return BadRequest(new { mensagem = ex.Message }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { mensagem = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { mensagem = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { mensagem = ex.Message }); }
+    }
+
+    /// <summary>
     /// Exclui uma sala e sua grade customizada. Restrito à Coordenação/Administração.
     /// Recusado quando a sala ainda possui reservas ativas (histórico preservado para auditoria LGPD).
     /// </summary>

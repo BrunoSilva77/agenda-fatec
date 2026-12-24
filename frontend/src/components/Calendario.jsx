@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Trash2, Info } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Info } from 'lucide-react';
 import { estiloLab } from './labCores';
 import { LIMITE_DIAS_AGENDAMENTO, dataLimiteStr, ehAdmin, strData } from '../utils/regrasAgendamento';
 import '../styles/calendario.css';
@@ -97,6 +97,7 @@ export function Calendario({
   diaSelecionado = null,
   onSelecionarLab,
   onAdicionarSala,
+  onEditarSala,
   onExcluirSala,
 }) {
   const hoje = inicioDoDia(new Date());
@@ -481,6 +482,17 @@ export function Calendario({
                       <i className="gc-fchip-dot" />
                       <span>{l.nome}</span>
                     </button>
+                    {onEditarSala && (
+                      <button
+                        type="button"
+                        className="gc-fdel"
+                        onClick={() => onEditarSala(l)}
+                        title={`Editar ${l.nome} (somente Coordenador)`}
+                        aria-label={`Editar ${l.nome}`}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                    )}
                     {onExcluirSala && (
                       <button
                         type="button"

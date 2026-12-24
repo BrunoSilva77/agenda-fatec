@@ -22,6 +22,7 @@ public class AgendaFatecDbContext : DbContext
     public DbSet<AuditoriaLgpd> AuditoriasLgpd => Set<AuditoriaLgpd>();
     public DbSet<ConfiguracaoAgendamento> ConfiguracoesAgendamento => Set<ConfiguracaoAgendamento>();
     public DbSet<SolicitacaoPermissao> SolicitacoesPermissao => Set<SolicitacaoPermissao>();
+    public DbSet<HistoricoEmailNotificacao> HistoricoEmailsNotificacao => Set<HistoricoEmailNotificacao>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

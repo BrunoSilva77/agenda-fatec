@@ -168,4 +168,101 @@ public class LaboratorioServiceTests
         slots.Should().Contain(s => s.Descricao.Contains("Manhã - Período 1 (07:30 - 09:10)"));
         slots.Should().Contain(s => s.Descricao.Contains("Noite - Bloco 5 (22:10 - 23:00)"));
     }
+
+    [Fact]
+    public async Task AtualizarLaboratorio_QuandoCoordenador_DeveAtualizarDadosEmailsAuditoriaEHistorico()
+    {
+        // Arrange
+        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(AtualizarLaboratorio_QuandoCoordenador_DeveAtualizarDadosEmailsAuditoriaEHistorico));
+        var service = new LaboratorioService(context);
+
+        var dto = new AtualizarLaboratorioDto
+        {
+            Nome = "Laboratório 9 — Reformado",
+            Capacidade = 42,
+            Perfil = "Fatec/ETEC",
+            CompartilhadoEtec = true,
+            Cor = "#0EA5E9",
+            EmailNotificacao1 = "Tecnico1@fatec.sp.gov.br",
+            EmailNotificacao2 = "tecnico2@fatec.sp.gov.br",
+            SolicitanteId = _coordenadorId
+        };
+
+        // Act
+        var atualizado = await service.AtualizarAsync(9, dto, "127.0.0.1");
+
+        // Assert
+        atualizado.Nome.Should().Be("Laboratório 9 — Reformado");
+        atualizado.Capacidade.Should().Be(42);
+        atualizado.Perfil.Should().Be("Fatec/ETEC");
+        atualizado.CompartilhadoEtec.Should().BeTrue();
+        atualizado.Cor.Should().Be("#0ea5e9");
+        atualizado.EmailNotificacao1.Should().Be("tecnico1@fatec.sp.gov.br");
+        atualizado.EmailNotificacao2.Should().Be("tecnico2@fatec.sp.gov.br");
+
+        var historico = context.HistoricoEmailsNotificacao.Select(h => h.Email).ToList();
+        historico.Should().Contain("tecnico1@fatec.sp.gov.br");
+        historico.Should().Contain("tecnico2@fatec.sp.gov.br");
+
+        var auditoria = context.AuditoriasLgpd.FirstOrDefault(a => a.Acao == "EDICAO_LABORATORIO");
+        auditoria.Should().NotBeNull();
+        auditoria!.RegistroId.Should().Be("9");
+    }
+
+    [Fact]
+    public async Task AtualizarLaboratorio_QuandoSolicitanteForProfessor_DeveLancarUnauthorizedAccessException()
+    {
+        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(AtualizarLaboratorio_QuandoSolicitanteForProfessor_DeveLancarUnauthorizedAccessException));
+        var service = new LaboratorioService(context);
+
+        var dto = new AtualizarLaboratorioDto
+        {
+            Nome = "Lab Editado",
+            Capacidade = 30,
+            Perfil = "Fatec",
+            SolicitanteId = _professorId
+        };
+
+        var act = () => service.AtualizarAsync(9, dto);
+        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+    }
+
+    [Fact]
+    public async Task AtualizarLaboratorio_QuandoNomeDuplicado_DeveLancarInvalidOperationException()
+    {
+        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(AtualizarLaboratorio_QuandoNomeDuplicado_DeveLancarInvalidOperationException));
+        var service = new LaboratorioService(context);
+
+        var dto = new AtualizarLaboratorioDto
+        {
+            Nome = "Laboratório 1",
+            Capacidade = 30,
+            Perfil = "Fatec",
+            SolicitanteId = _coordenadorId
+        };
+
+        var act = () => service.AtualizarAsync(9, dto);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Já existe outra sala*");
+    }
+
+    [Fact]
+    public async Task AtualizarLaboratorio_QuandoEmailInvalido_DeveLancarArgumentException()
+    {
+        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(AtualizarLaboratorio_QuandoEmailInvalido_DeveLancarArgumentException));
+        var service = new LaboratorioService(context);
+
+        var dto = new AtualizarLaboratorioDto
+        {
+            Nome = "Laboratório 9",
+            Capacidade = 35,
+            Perfil = "Fatec",
+            EmailNotificacao1 = "email-invalido",
+            SolicitanteId = _coordenadorId
+        };
+
+        var act = () => service.AtualizarAsync(9, dto);
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*E-mail de notificação inválido*");
+    }
 }

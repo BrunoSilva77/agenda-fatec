@@ -1,4 +1,5 @@
 using AgendaFatec.Application.DTOs;
+using AgendaFatec.Application.Helpers;
 using AgendaFatec.Application.Interfaces;
 using AgendaFatec.Domain.Entities;
 using AgendaFatec.Domain.Enums;
@@ -203,6 +204,11 @@ public class AdminService : IAdminService
 
         await _context.SaveChangesAsync();
         return MapearSolicitacao(solicitacao);
+    }
+
+    public async Task<IEnumerable<string>> ListarEmailsNotificacaoAsync()
+    {
+        return await EmailNotificacaoHelper.ListarSugestoesAsync(_context);
     }
 
     private async Task<Usuario> ObterAdministradorAsync(Guid solicitanteId)

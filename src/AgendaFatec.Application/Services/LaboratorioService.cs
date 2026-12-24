@@ -1,4 +1,5 @@
 using AgendaFatec.Application.DTOs;
+using AgendaFatec.Application.Helpers;
 using AgendaFatec.Application.Interfaces;
 using AgendaFatec.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -21,33 +22,13 @@ public class LaboratorioService : ILaboratorioService
             .OrderBy(l => l.Id)
             .ToListAsync();
 
-        return labs.Select(l => new LaboratorioDto
-        {
-            Id = l.Id,
-            Nome = l.Nome,
-            CompartilhadoEtec = l.CompartilhadoEtec,
-            Capacidade = l.Capacidade,
-            Ativo = l.Ativo,
-            Perfil = l.Perfil,
-            Cor = l.Cor
-        });
+        return labs.Select(MapearParaDto);
     }
 
     public async Task<LaboratorioDto?> ObterPorIdAsync(int id)
     {
         var lab = await _context.Laboratorios.FindAsync(id);
-        if (lab == null) return null;
-
-        return new LaboratorioDto
-        {
-            Id = lab.Id,
-            Nome = lab.Nome,
-            CompartilhadoEtec = lab.CompartilhadoEtec,
-            Capacidade = lab.Capacidade,
-            Ativo = lab.Ativo,
-            Perfil = lab.Perfil,
-            Cor = lab.Cor
-        };
+        return lab == null ? null : MapearParaDto(lab);
     }
 
     public async Task<LaboratorioDto> CriarAsync(CriarLaboratorioDto dto)
@@ -59,30 +40,95 @@ public class LaboratorioService : ILaboratorioService
 
         var nome = dto.Nome?.Trim();
         if (string.IsNullOrWhiteSpace(nome)) throw new ArgumentException("Informe o nome do laboratório.");
+        if (nome.Length > 100) throw new ArgumentException("O nome do laboratório deve ter no máximo 100 caracteres.");
         if (dto.Capacidade < 1) throw new ArgumentException("A capacidade deve ser maior que zero.");
+
+        var perfilNormalizado = NormalizarPerfil(dto.Perfil, dto.CompartilhadoEtec);
+        var (email1, email2) = EmailNotificacaoHelper.NormalizarParEmails(dto.EmailNotificacao1, dto.EmailNotificacao2);
 
         var laboratorio = new AgendaFatec.Domain.Entities.Laboratorio
         {
             Nome = nome,
             Capacidade = dto.Capacidade,
-            CompartilhadoEtec = dto.CompartilhadoEtec,
-            Perfil = NormalizarPerfil(dto.Perfil, dto.CompartilhadoEtec),
+            CompartilhadoEtec = !string.Equals(perfilNormalizado, "Fatec", StringComparison.OrdinalIgnoreCase),
+            Perfil = perfilNormalizado,
             Cor = NormalizarCor(dto.Cor),
-            Ativo = true
+            Ativo = true,
+            EmailNotificacao1 = email1,
+            EmailNotificacao2 = email2
         };
+
         _context.Laboratorios.Add(laboratorio);
+        await EmailNotificacaoHelper.RegistrarHistoricoAsync(_context, email1, email2);
         await _context.SaveChangesAsync();
-        return new LaboratorioDto
-        {
-            Id = laboratorio.Id,
-            Nome = laboratorio.Nome,
-            Capacidade = laboratorio.Capacidade,
-            CompartilhadoEtec = laboratorio.CompartilhadoEtec,
-            Ativo = laboratorio.Ativo,
-            Perfil = laboratorio.Perfil,
-            Cor = laboratorio.Cor
-        };
+
+        return MapearParaDto(laboratorio);
     }
+
+    public async Task<LaboratorioDto> AtualizarAsync(int id, AtualizarLaboratorioDto dto, string? ipOrigem = null)
+    {
+        var solicitante = await _context.Usuarios.FindAsync(dto.SolicitanteId);
+        if (solicitante == null || solicitante.Perfil != Domain.Enums.PerfilUsuario.Coordenador)
+            throw new UnauthorizedAccessException("Apenas usuários com perfil de Coordenador/Administrador possuem autorização para editar salas.");
+
+        var laboratorio = await _context.Laboratorios.FindAsync(id)
+            ?? throw new KeyNotFoundException($"Laboratório {id} não encontrado.");
+
+        var nome = dto.Nome?.Trim();
+        if (string.IsNullOrWhiteSpace(nome)) throw new ArgumentException("Informe o nome do laboratório.");
+        if (nome.Length > 100) throw new ArgumentException("O nome do laboratório deve ter no máximo 100 caracteres.");
+        if (dto.Capacidade < 1) throw new ArgumentException("A capacidade deve ser maior que zero.");
+
+        var duplicado = await _context.Laboratorios
+            .AsNoTracking()
+            .AnyAsync(l => l.Id != id && l.Nome.ToLower() == nome.ToLower());
+        if (duplicado)
+            throw new InvalidOperationException($"Já existe outra sala cadastrada com o nome \"{nome}\".");
+
+        var perfilNormalizado = NormalizarPerfil(dto.Perfil, dto.CompartilhadoEtec);
+        var corNormalizada = NormalizarCor(dto.Cor);
+        var (email1, email2) = EmailNotificacaoHelper.NormalizarParEmails(dto.EmailNotificacao1, dto.EmailNotificacao2);
+
+        var nomeAnterior = laboratorio.Nome;
+        laboratorio.Nome = nome;
+        laboratorio.Capacidade = dto.Capacidade;
+        laboratorio.Perfil = perfilNormalizado;
+        laboratorio.CompartilhadoEtec = !string.Equals(perfilNormalizado, "Fatec", StringComparison.OrdinalIgnoreCase);
+        laboratorio.Cor = corNormalizada;
+        laboratorio.EmailNotificacao1 = email1;
+        laboratorio.EmailNotificacao2 = email2;
+
+        await EmailNotificacaoHelper.RegistrarHistoricoAsync(_context, email1, email2);
+
+        await _context.AuditoriasLgpd.AddAsync(new AgendaFatec.Domain.Entities.AuditoriaLgpd
+        {
+            UsuarioId = solicitante.Id,
+            UsuarioEmail = solicitante.Email,
+            Acao = "EDICAO_LABORATORIO",
+            EntidadeAfetada = "Laboratorio",
+            RegistroId = laboratorio.Id.ToString(),
+            Detalhes = $"Sala \"{nomeAnterior}\" (id {laboratorio.Id}) atualizada pela Coordenação para \"{laboratorio.Nome}\" " +
+                $"(capacidade {laboratorio.Capacidade}, perfil {laboratorio.Perfil}).",
+            IpOrigem = ipOrigem,
+            DataHoraUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+        return MapearParaDto(laboratorio);
+    }
+
+    private static LaboratorioDto MapearParaDto(AgendaFatec.Domain.Entities.Laboratorio l) => new()
+    {
+        Id = l.Id,
+        Nome = l.Nome,
+        CompartilhadoEtec = l.CompartilhadoEtec,
+        Capacidade = l.Capacidade,
+        Ativo = l.Ativo,
+        Perfil = l.Perfil,
+        Cor = l.Cor,
+        EmailNotificacao1 = l.EmailNotificacao1,
+        EmailNotificacao2 = l.EmailNotificacao2
+    };
 
     /// <summary>Perfil aceito: "Fatec", "ETEC" ou "Fatec/ETEC" (case-insensitive). Inválido → deriva de CompartilhadoEtec.</summary>
     private static string NormalizarPerfil(string? perfil, bool compartilhadoEtec)

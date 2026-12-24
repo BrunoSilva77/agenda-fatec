@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using AgendaFatec.Application.DTOs;
+using AgendaFatec.Application.Helpers;
 using AgendaFatec.Application.Interfaces;
 using AgendaFatec.Domain.Entities;
 using AgendaFatec.Domain.Enums;
@@ -51,6 +52,8 @@ public class EquipamentoService : IEquipamentoService
         while (await _context.Equipamentos.AnyAsync(e => e.Id == id))
             id = $"{baseId}-{sufixo++}";
 
+        var (email1, email2) = EmailNotificacaoHelper.NormalizarParEmails(dto.EmailNotificacao1, dto.EmailNotificacao2);
+
         var equipamento = new Equipamento
         {
             Id = id,
@@ -58,10 +61,13 @@ public class EquipamentoService : IEquipamentoService
             Detalhe = string.IsNullOrWhiteSpace(dto.Detalhe) ? "Cadastrado pela Coordenação" : dto.Detalhe.Trim(),
             Exclusivo = dto.Exclusivo,
             Ativo = true,
-            CriadoEm = DateTime.UtcNow
+            CriadoEm = DateTime.UtcNow,
+            EmailNotificacao1 = email1,
+            EmailNotificacao2 = email2
         };
 
         _context.Equipamentos.Add(equipamento);
+        await EmailNotificacaoHelper.RegistrarHistoricoAsync(_context, email1, email2);
 
         // Trilha de Auditoria LGPD
         await _context.AuditoriasLgpd.AddAsync(new AuditoriaLgpd
@@ -72,6 +78,48 @@ public class EquipamentoService : IEquipamentoService
             EntidadeAfetada = "Equipamento",
             RegistroId = equipamento.Id,
             Detalhes = $"Equipamento \"{equipamento.Nome}\" (id {equipamento.Id}) cadastrado no catálogo pela Coordenação. Exclusivo: {equipamento.Exclusivo}.",
+            IpOrigem = ipOrigem,
+            DataHoraUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+        return MapearParaDto(equipamento);
+    }
+
+    public async Task<EquipamentoDto> AtualizarAsync(string id, AtualizarEquipamentoDto dto, string? ipOrigem = null)
+    {
+        var solicitante = await _context.Usuarios.FindAsync(dto.SolicitanteId);
+        if (solicitante == null || solicitante.Perfil != PerfilUsuario.Coordenador)
+            throw new UnauthorizedAccessException("Apenas usuários com perfil de Coordenador/Administrador possuem autorização para editar equipamentos.");
+
+        var equipamento = await _context.Equipamentos.FindAsync(id)
+            ?? throw new KeyNotFoundException($"Equipamento \"{id}\" não encontrado.");
+
+        var nome = dto.Nome?.Trim();
+        if (string.IsNullOrWhiteSpace(nome))
+            throw new ArgumentException("Informe o nome do equipamento.");
+        if (nome.Length > 120)
+            throw new ArgumentException("O nome do equipamento deve ter no máximo 120 caracteres.");
+
+        var (email1, email2) = EmailNotificacaoHelper.NormalizarParEmails(dto.EmailNotificacao1, dto.EmailNotificacao2);
+
+        var nomeAnterior = equipamento.Nome;
+        equipamento.Nome = nome;
+        equipamento.Detalhe = string.IsNullOrWhiteSpace(dto.Detalhe) ? null : dto.Detalhe.Trim();
+        equipamento.Exclusivo = dto.Exclusivo;
+        equipamento.EmailNotificacao1 = email1;
+        equipamento.EmailNotificacao2 = email2;
+
+        await EmailNotificacaoHelper.RegistrarHistoricoAsync(_context, email1, email2);
+
+        await _context.AuditoriasLgpd.AddAsync(new AuditoriaLgpd
+        {
+            UsuarioId = solicitante.Id,
+            UsuarioEmail = solicitante.Email,
+            Acao = "EDICAO_EQUIPAMENTO",
+            EntidadeAfetada = "Equipamento",
+            RegistroId = equipamento.Id,
+            Detalhes = $"Equipamento \"{nomeAnterior}\" (id {equipamento.Id}) atualizado pela Coordenação para \"{equipamento.Nome}\". Exclusivo: {equipamento.Exclusivo}.",
             IpOrigem = ipOrigem,
             DataHoraUtc = DateTime.UtcNow
         });
@@ -151,7 +199,9 @@ public class EquipamentoService : IEquipamentoService
             Detalhe = equipamento.Detalhe,
             Exclusivo = equipamento.Exclusivo,
             Ativo = equipamento.Ativo,
-            CriadoEm = equipamento.CriadoEm
+            CriadoEm = equipamento.CriadoEm,
+            EmailNotificacao1 = equipamento.EmailNotificacao1,
+            EmailNotificacao2 = equipamento.EmailNotificacao2
         };
     }
 }

@@ -7,6 +7,7 @@ public interface ILaboratorioService
     Task<IEnumerable<LaboratorioDto>> ListarLaboratoriosAsync();
     Task<LaboratorioDto?> ObterPorIdAsync(int id);
     Task<LaboratorioDto> CriarAsync(CriarLaboratorioDto dto);
+    Task<LaboratorioDto> AtualizarAsync(int id, AtualizarLaboratorioDto dto, string? ipOrigem = null);
     Task<IEnumerable<SlotHorarioDto>> ObterGradeLaboratorioAsync(int laboratorioId);
 
     /// <summary>

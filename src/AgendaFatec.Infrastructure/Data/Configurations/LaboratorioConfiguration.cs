@@ -36,6 +36,12 @@ public class LaboratorioConfiguration : IEntityTypeConfiguration<Laboratorio>
             .IsRequired()
             .HasDefaultValue(true);
 
+        builder.Property(l => l.EmailNotificacao1)
+            .HasMaxLength(150);
+
+        builder.Property(l => l.EmailNotificacao2)
+            .HasMaxLength(150);
+
         // Seed inicial dos 4 laboratórios institucionais
         builder.HasData(
             new Laboratorio

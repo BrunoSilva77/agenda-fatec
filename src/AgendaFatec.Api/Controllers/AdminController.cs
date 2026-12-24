@@ -94,4 +94,11 @@ public class AdminController : ControllerBase
         catch (KeyNotFoundException ex) { return NotFound(new { mensagem = ex.Message }); }
         catch (InvalidOperationException ex) { return BadRequest(new { mensagem = ex.Message }); }
     }
+
+    [HttpGet("emails-notificacao")]
+    public async Task<IActionResult> ListarEmailsNotificacao()
+    {
+        var emails = await _adminService.ListarEmailsNotificacaoAsync();
+        return Ok(emails);
+    }
 }

@@ -18,6 +18,12 @@ public class EquipamentoDto
     public bool Ativo { get; set; }
 
     public DateTime CriadoEm { get; set; }
+
+    /// <summary>Primeiro e-mail opcional de notificação ao solicitar este equipamento.</summary>
+    public string? EmailNotificacao1 { get; set; }
+
+    /// <summary>Segundo e-mail opcional de notificação ao solicitar este equipamento.</summary>
+    public string? EmailNotificacao2 { get; set; }
 }
 
 /// <summary>
@@ -34,4 +40,32 @@ public class CriarEquipamentoDto
 
     /// <summary>Marca o item como exclusivo (um por horário).</summary>
     public bool Exclusivo { get; set; } = false;
+
+    /// <summary>Primeiro e-mail opcional de notificação ao solicitar este equipamento.</summary>
+    public string? EmailNotificacao1 { get; set; }
+
+    /// <summary>Segundo e-mail opcional de notificação ao solicitar este equipamento.</summary>
+    public string? EmailNotificacao2 { get; set; }
+}
+
+/// <summary>
+/// Edição de um equipamento do catálogo — restrito à Coordenação.
+/// </summary>
+public class AtualizarEquipamentoDto
+{
+    /// <summary>Solicitante (identidade do SIGA) — o serviço valida o perfil.</summary>
+    public Guid SolicitanteId { get; set; }
+
+    public string Nome { get; set; } = string.Empty;
+
+    public string? Detalhe { get; set; }
+
+    /// <summary>Marca o item como exclusivo (um por horário).</summary>
+    public bool Exclusivo { get; set; }
+
+    /// <summary>Primeiro e-mail opcional de notificação ao solicitar este equipamento.</summary>
+    public string? EmailNotificacao1 { get; set; }
+
+    /// <summary>Segundo e-mail opcional de notificação ao solicitar este equipamento.</summary>
+    public string? EmailNotificacao2 { get; set; }
 }

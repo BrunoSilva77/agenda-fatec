@@ -42,6 +42,8 @@ export default function App() {
   const [diaParaReserva, setDiaParaReserva] = useState(null); // { data, slots }
   const [diaInfo, setDiaInfo] = useState(null); // popup do dia: { data, slots, podeAgendar, motivo }
   const [adminSalaAberto, setAdminSalaAberto] = useState(false);
+  const [salaEmEdicao, setSalaEmEdicao] = useState(null);
+  const [emailsSugeridos, setEmailsSugeridos] = useState([]);
   const [mensagemSucesso, setMensagemSucesso] = useState('');
 
   // Sem sala cadastrada não há o que agendar — o calendário e o modal ficam
@@ -80,6 +82,18 @@ export default function App() {
       const config = await api.getConfiguracaoAgendamento();
       setLimiteAgendamentos(Number(config?.limiteAgendamentosFuturos) || LIMITE_RESERVAS_FUTURAS_PADRAO);
     } catch { /* mantém limite padrão */ }
+
+    try {
+      const sugestoes = await api.getEmailsNotificacao();
+      setEmailsSugeridos(Array.isArray(sugestoes) ? sugestoes : []);
+    } catch { /* mantém sugestões atuais */ }
+  };
+
+  const recarregarEmailsSugeridos = async () => {
+    try {
+      const sugestoes = await api.getEmailsNotificacao();
+      setEmailsSugeridos(Array.isArray(sugestoes) ? sugestoes : []);
+    } catch { /* mantém sugestões atuais */ }
   };
 
   useEffect(() => {
@@ -128,6 +142,16 @@ export default function App() {
     setDiaInfo({ data, slots, podeAgendar, motivo });
   };
 
+  const abrirNovaSala = () => {
+    setSalaEmEdicao(null);
+    setAdminSalaAberto(true);
+  };
+
+  const abrirEditarSala = (lab) => {
+    setSalaEmEdicao(lab);
+    setAdminSalaAberto(true);
+  };
+
   const handleAdicionarLaboratorio = async (dados) => {
     // Verificação de perfil no cliente (a API também valida o solicitante)
     if (usuarioAtivo?.perfil !== 2) {
@@ -137,7 +161,18 @@ export default function App() {
     await api.criarLaboratorio({ ...dados, solicitanteId: usuarioAtivo.id });
     const labs = await api.getLaboratorios();
     setLaboratorios(labs);
+    await recarregarEmailsSugeridos();
     exibirNotificacao('Laboratório cadastrado com sucesso.');
+  };
+
+  const handleEditarLaboratorio = async (id, dados) => {
+    if (usuarioAtivo?.perfil !== 2) {
+      exibirNotificacao('Apenas a Coordenação/Administração pode editar salas.');
+      return;
+    }
+    await api.atualizarLaboratorio(id, { ...dados, solicitanteId: usuarioAtivo.id });
+    await carregarDados();
+    exibirNotificacao('Laboratório atualizado com sucesso.');
   };
 
   // Excluir sala — restrito à Coordenação. A API recusa quando a sala ainda tem
@@ -226,7 +261,7 @@ export default function App() {
                 laboratorios={laboratorios}
                 labSelecionadoId={labSelecionadoId}
                 onSelecionarLab={setLabSelecionadoId}
-                onAdicionarSala={usuarioAtivo?.perfil === 2 ? () => setAdminSalaAberto(true) : undefined}
+                onAdicionarSala={usuarioAtivo?.perfil === 2 ? abrirNovaSala : undefined}
                 semSalas
               />
             ) : (
@@ -238,7 +273,8 @@ export default function App() {
                 onSelecionarLab={setLabSelecionadoId}
                 usuario={usuarioAtivo}
                 diaSelecionado={diaParaReserva?.data || diaInfo?.data || null}
-                onAdicionarSala={usuarioAtivo?.perfil === 2 ? () => setAdminSalaAberto(true) : undefined}
+                onAdicionarSala={usuarioAtivo?.perfil === 2 ? abrirNovaSala : undefined}
+                onEditarSala={usuarioAtivo?.perfil === 2 ? abrirEditarSala : undefined}
                 onExcluirSala={usuarioAtivo?.perfil === 2 ? handleExcluirSala : undefined}
               />
             )}
@@ -264,8 +300,14 @@ export default function App() {
             </div>
             <PainelCoordenador
               reservas={reservas}
+              laboratorios={laboratorios}
               usuario={usuarioAtivo}
               limiteAgendamentos={limiteAgendamentos}
+              emailsSugeridos={emailsSugeridos}
+              onEmailsAtualizados={recarregarEmailsSugeridos}
+              onAdicionarSala={abrirNovaSala}
+              onEditarSala={abrirEditarSala}
+              onExcluirSala={handleExcluirSala}
               onLimiteAtualizado={setLimiteAgendamentos}
               onUsuariosAtualizados={handleUsuariosAtualizados}
               onCancelarReserva={handleCancelarReserva}
@@ -293,12 +335,15 @@ export default function App() {
 
       <CalloutContato />
 
-      {/* Modal de cadastro de sala (acesso restrito à Coordenação/admin — identidade do SIGA) */}
+      {/* Modal de cadastro/edição de sala (acesso restrito à Coordenação/admin — identidade do SIGA) */}
       {adminSalaAberto && (
         <ModalAdminSalas
           usuario={usuarioAtivo}
-          onClose={() => setAdminSalaAberto(false)}
+          sala={salaEmEdicao}
+          emailsSugeridos={emailsSugeridos}
+          onClose={() => { setAdminSalaAberto(false); setSalaEmEdicao(null); }}
           onCriarSala={handleAdicionarLaboratorio}
+          onEditarSala={handleEditarLaboratorio}
         />
       )}
 

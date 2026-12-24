@@ -63,6 +63,28 @@ public class EquipamentosController : ControllerBase
     }
 
     /// <summary>
+    /// Atualiza um item do catálogo (nome, detalhe, exclusividade e e-mails de notificação).
+    /// Restrito à Coordenação/Administração.
+    /// </summary>
+    [HttpPut("{id}")]
+    [ProducesResponseType(typeof(EquipamentoDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Atualizar(string id, [FromBody] AtualizarEquipamentoDto dto)
+    {
+        var ipOrigem = HttpContext.Connection.RemoteIpAddress?.ToString();
+        try
+        {
+            var equipamento = await _equipamentoService.AtualizarAsync(id, dto, ipOrigem);
+            return Ok(equipamento);
+        }
+        catch (ArgumentException ex) { return BadRequest(new { mensagem = ex.Message }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { mensagem = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { mensagem = ex.Message }); }
+    }
+
+    /// <summary>
     /// Remove um item do catálogo — restrito à Coordenação/Administração.
     /// Recusado enquanto o equipamento estiver em uso por reservas ativas.
     /// </summary>

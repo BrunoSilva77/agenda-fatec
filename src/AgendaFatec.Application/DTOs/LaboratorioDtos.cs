@@ -15,6 +15,12 @@ public class LaboratorioDto
 
     /// <summary>Cor de identificação da sala em hex (#rrggbb) ou null para a cor institucional fixa.</summary>
     public string? Cor { get; set; }
+
+    /// <summary>Primeiro e-mail opcional de notificação vinculado ao laboratório.</summary>
+    public string? EmailNotificacao1 { get; set; }
+
+    /// <summary>Segundo e-mail opcional de notificação vinculado ao laboratório.</summary>
+    public string? EmailNotificacao2 { get; set; }
 }
 
 public class CriarLaboratorioDto
@@ -29,9 +35,40 @@ public class CriarLaboratorioDto
     /// <summary>Cor de identificação da sala em hex (#rrggbb).</summary>
     public string? Cor { get; set; }
 
+    /// <summary>Primeiro e-mail opcional de notificação vinculado ao laboratório.</summary>
+    public string? EmailNotificacao1 { get; set; }
+
+    /// <summary>Segundo e-mail opcional de notificação vinculado ao laboratório.</summary>
+    public string? EmailNotificacao2 { get; set; }
+
     /// <summary>
     /// Identidade do solicitante (fornecida pelo SIGA).
     /// Somente usuários com perfil Coordenador/Administrador podem criar salas.
+    /// </summary>
+    public Guid SolicitanteId { get; set; }
+}
+
+public class AtualizarLaboratorioDto
+{
+    public string Nome { get; set; } = string.Empty;
+    public bool CompartilhadoEtec { get; set; }
+    public int Capacidade { get; set; }
+
+    /// <summary>Perfil de uso da sala: "Fatec", "ETEC" ou "Fatec/ETEC".</summary>
+    public string? Perfil { get; set; }
+
+    /// <summary>Cor de identificação da sala em hex (#rrggbb).</summary>
+    public string? Cor { get; set; }
+
+    /// <summary>Primeiro e-mail opcional de notificação vinculado ao laboratório.</summary>
+    public string? EmailNotificacao1 { get; set; }
+
+    /// <summary>Segundo e-mail opcional de notificação vinculado ao laboratório.</summary>
+    public string? EmailNotificacao2 { get; set; }
+
+    /// <summary>
+    /// Identidade do solicitante (fornecida pelo SIGA).
+    /// Somente usuários com perfil Coordenador/Administrador podem editar salas.
     /// </summary>
     public Guid SolicitanteId { get; set; }
 }

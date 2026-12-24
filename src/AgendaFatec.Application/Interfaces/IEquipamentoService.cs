@@ -14,6 +14,9 @@ public interface IEquipamentoService
     /// <summary>Cadastra um novo item — somente Coordenador/Administrador.</summary>
     Task<EquipamentoDto> CriarAsync(CriarEquipamentoDto dto, string? ipOrigem = null);
 
+    /// <summary>Atualiza um item existente no catálogo — somente Coordenador/Administrador.</summary>
+    Task<EquipamentoDto> AtualizarAsync(string id, AtualizarEquipamentoDto dto, string? ipOrigem = null);
+
     /// <summary>
     /// Remove um item do catálogo — somente Coordenador/Administrador.
     /// Recusado enquanto o equipamento estiver em uso por reservas ativas.
