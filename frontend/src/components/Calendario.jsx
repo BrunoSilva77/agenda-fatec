@@ -101,7 +101,7 @@ export function Calendario({
   onExcluirSala,
   onSolicitarCarrinho,
 }) {
-  const hoje = inicioDoDia(new Date());
+  const [hoje] = useState(() => inicioDoDia(new Date()));
   const hojeStr = strData(hoje);
   const limiteStr = dataLimiteStr(usuario);
   const admin = ehAdmin(usuario);

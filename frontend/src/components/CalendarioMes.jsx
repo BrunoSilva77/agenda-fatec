@@ -8,7 +8,7 @@ const sobrenome = nome => (nome || '').trim().split(' ').slice(-1)[0] || '';
 
 // Calendário mensal no estilo do site institucional (card com barra vermelha).
 export function CalendarioMes({ laboratorioId, lab, laboratorios, reservas, onSelecionarDia, usuario, diaSelecionado }) {
-  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const [hoje] = useState(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; });
   const hojeStr = strData(hoje);
   const limiteStr = dataLimiteStr(usuario); // null = admin (sem limite)
   const admin = ehAdmin(usuario);

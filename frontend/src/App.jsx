@@ -50,6 +50,11 @@ export default function App() {
   // indisponíveis até a coordenação cadastrar a primeira sala.
   const semSalas = labsCarregados && laboratorios.length === 0;
 
+  const exibirNotificacao = (msg) => {
+    setMensagemSucesso(msg);
+    setTimeout(() => setMensagemSucesso(''), 5000);
+  };
+
   const carregarDados = async () => {
     try {
       const labs = await api.getLaboratorios();
@@ -97,13 +102,13 @@ export default function App() {
   };
 
   useEffect(() => {
-    carregarDados();
+    let ativo = true;
+    Promise.resolve().then(() => {
+      if (ativo) carregarDados();
+    });
+    return () => { ativo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const exibirNotificacao = (msg) => {
-    setMensagemSucesso(msg);
-    setTimeout(() => setMensagemSucesso(''), 5000);
-  };
 
   // Clique num dia do calendário → abre o popup do dia (lista os agendamentos da sala);
   // se o dia for agendável, o popup traz o botão "Agendar neste dia"

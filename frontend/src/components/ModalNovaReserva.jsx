@@ -17,9 +17,10 @@ const horaComMinutos = (valor, minutos) => {
 export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [], labNome, usuario, reservas = [], initialSlotId, initialEquipamentos = [], limiteAgendamentos = LIMITE_RESERVAS_FUTURAS_PADRAO, onCarregarSlots, onClose, onSucesso }) {
   // labId nulo = veio do filtro "Todas as salas": a sala é escolhida aqui dentro
   // e a grade de horários da sala escolhida é carregada na troca.
-  const [slots, setSlots] = useState(() => slotsIniciais || []);
+  const [slotsCarregados, setSlotsCarregados] = useState(() => slotsIniciais || []);
   const [labEscolhido, setLabEscolhido] = useState(() => labId ?? (labs[0] ? labs[0].id : null));
   const [carregandoSlots, setCarregandoSlots] = useState(false);
+  const slots = (labId == null && labEscolhido == null) ? [] : slotsCarregados;
   // A disciplina não é solicitada: a reserva é identificada pelo professor,
   // horário e laboratório. O backend ainda exige finalidade, então enviamos um
   // valor padrão interno que não é mostrado como campo ao usuário.
@@ -49,13 +50,15 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
 
   // No modo "Todas as salas" (labId nulo), carrega a grade da sala escolhida.
   useEffect(() => {
-    if (labId != null) return; // sala já fixada pelo filtro — slots vieram prontos
-    if (labEscolhido == null) { setSlots([]); return; }
+    if (labId != null || labEscolhido == null) return;
     let ativo = true;
-    setCarregandoSlots(true);
-    Promise.resolve(typeof onCarregarSlots === 'function' ? onCarregarSlots(labEscolhido, data) : [])
-      .then(novos => { if (ativo) { setSlots(Array.isArray(novos) ? novos : []); setSlotId(''); } })
-      .catch(() => { if (ativo) setSlots([]); })
+    Promise.resolve()
+      .then(() => {
+        if (ativo) setCarregandoSlots(true);
+        return typeof onCarregarSlots === 'function' ? onCarregarSlots(labEscolhido, data) : [];
+      })
+      .then(novos => { if (ativo) { setSlotsCarregados(Array.isArray(novos) ? novos : []); setSlotId(''); } })
+      .catch(() => { if (ativo) setSlotsCarregados([]); })
       .finally(() => { if (ativo) setCarregandoSlots(false); });
     return () => { ativo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -76,7 +79,7 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
 
   // Horários do dia de hoje cujo início já passou não podem mais ser agendados —
   // aparecem desabilitados no select, igual aos horários ocupados.
-  const agora = new Date();
+  const [agora] = useState(() => new Date());
   const ehHoje = data === strData(agora);
   const inicioPassado = (s) => {
     if (!ehHoje) return false;

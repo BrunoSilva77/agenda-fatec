@@ -88,17 +88,14 @@ export function PainelCoordenador({
   const [salvandoPerfilId, setSalvandoPerfilId] = useState(null);
 
   // Limite configurável de reservas futuras
-  const [limiteInput, setLimiteInput] = useState(String(limiteAgendamentos));
+  const [limiteEditado, setLimiteEditado] = useState(null);
+  const limiteInput = limiteEditado ?? String(limiteAgendamentos);
   const [erroLimite, setErroLimite] = useState('');
   const [salvandoLimite, setSalvandoLimite] = useState(false);
 
   // Solicitações de permissão
   const [solicitacoes, setSolicitacoes] = useState([]);
   const [erroSolicitacoes, setErroSolicitacoes] = useState('');
-
-  useEffect(() => {
-    setLimiteInput(String(limiteAgendamentos));
-  }, [limiteAgendamentos]);
 
   useEffect(() => {
     let ativo = true;
@@ -248,7 +245,7 @@ export function PainelCoordenador({
     try {
       const config = await api.atualizarConfiguracaoAgendamento(valor, usuario?.id);
       const novoLimite = Number(config?.limiteAgendamentosFuturos) || valor;
-      setLimiteInput(String(novoLimite));
+      setLimiteEditado(null);
       if (onLimiteAtualizado) onLimiteAtualizado(novoLimite);
     } catch (err) {
       setErroLimite(err.message || 'Não foi possível salvar o limite.');
@@ -396,7 +393,7 @@ export function PainelCoordenador({
               min="1"
               max="999"
               value={limiteInput}
-              onChange={e => setLimiteInput(e.target.value)}
+              onChange={e => setLimiteEditado(e.target.value)}
               style={{ ...estiloCampo, width: 170 }}
             />
           </label>
