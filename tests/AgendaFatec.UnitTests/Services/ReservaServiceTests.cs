@@ -153,10 +153,10 @@ public class ReservaServiceTests
     }
 
     [Fact]
-    public async Task CriarReserva_QuandoRecorrenciaComDiaOcupado_DeveCriarDiaConflitadoComoEmConflito()
+    public async Task CriarReserva_QuandoRecorrenciaComDiaOcupado_DeveRecusarTodaAOperacao()
     {
         // Arrange — um dia da janela já está ocupado por outro professor
-        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(CriarReserva_QuandoRecorrenciaComDiaOcupado_DeveCriarDiaConflitadoComoEmConflito));
+        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(CriarReserva_QuandoRecorrenciaComDiaOcupado_DeveRecusarTodaAOperacao));
         var service = new ReservaService(context);
 
         var dataBase = DateTime.UtcNow.Date.AddDays(2);
@@ -185,18 +185,92 @@ public class ReservaServiceTests
             QuantidadeSemanas = 1
         };
 
-        // Act — não lança: os dias ocupados entram como "Em conflito"
+        // Act & Assert — conflito em qualquer dia recusa toda a recorrência
+        var act = () => service.CriarReservaAsync(dto);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Conflito de horário detectado*");
+
+        var reservasDoProfessor1 = await context.Reservas
+            .Where(r => r.UsuarioId == _professor1Id)
+            .ToListAsync();
+        reservasDoProfessor1.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CriarReserva_ProfessorComRecorrencia_DeveCriarApenasMesmoDiaDaSemanaSeguinte()
+    {
+        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(CriarReserva_ProfessorComRecorrencia_DeveCriarApenasMesmoDiaDaSemanaSeguinte));
+        var service = new ReservaService(context);
+
+        var dataBase = DateTime.Now.Date.AddDays(2);
+        while (dataBase.DayOfWeek == DayOfWeek.Saturday || dataBase.DayOfWeek == DayOfWeek.Sunday)
+            dataBase = dataBase.AddDays(1);
+
+        var dto = new CriarReservaDto
+        {
+            LaboratorioId = 10,
+            UsuarioId = _professor1Id,
+            DataInicio = dataBase.AddHours(19).AddMinutes(30),
+            DataFim = dataBase.AddHours(21).AddMinutes(10),
+            Finalidade = "Repetição semanal",
+            Recorrente = true,
+            QuantidadeSemanas = 1
+        };
+
         var reservas = (await service.CriarReservaAsync(dto)).ToList();
 
-        // Assert — todos os dias da janela foram criados (nada foi cancelado)
-        var conflitada = reservas.Single(r => r.DataInicio.Date == dataBase.AddDays(7));
-        conflitada.Status.Should().Be(StatusReserva.EmConflito);
-        reservas.Where(r => r.Id != conflitada.Id).Should().NotBeEmpty()
-            .And.OnlyContain(r => r.Status == StatusReserva.Confirmada);
+        reservas.Should().HaveCount(2);
+        reservas.Select(r => r.DataInicio).Should().Equal(
+            dto.DataInicio,
+            dto.DataInicio.AddDays(7));
+        reservas.Should().OnlyContain(r => r.Status == StatusReserva.Confirmada);
+    }
 
-        var grupoId = conflitada.RecorrenciaGrupoId;
-        grupoId.Should().NotBeNull();
-        reservas.All(r => r.RecorrenciaGrupoId == grupoId).Should().BeTrue();
+    [Fact]
+    public async Task CriarReserva_QuandoAtingirLimiteDe20ReservasFuturas_DeveSolicitarPermissaoAoAdmin()
+    {
+        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(CriarReserva_QuandoAtingirLimiteDe20ReservasFuturas_DeveSolicitarPermissaoAoAdmin));
+        var service = new ReservaService(context);
+
+        var dataBase = DateTime.Now.Date.AddDays(1);
+        while (dataBase.DayOfWeek == DayOfWeek.Saturday || dataBase.DayOfWeek == DayOfWeek.Sunday)
+            dataBase = dataBase.AddDays(1);
+
+        var diasUteis = new List<DateTime>();
+        for (var cursor = dataBase; diasUteis.Count < 3; cursor = cursor.AddDays(1))
+        {
+            if (cursor.DayOfWeek != DayOfWeek.Saturday && cursor.DayOfWeek != DayOfWeek.Sunday)
+                diasUteis.Add(cursor);
+        }
+
+        // Cria 20 reservas futuras em horários distintos no mesmo laboratório
+        for (var i = 0; i < 20; i++)
+        {
+            var dia = diasUteis[i / 8];
+            var horaInicio = dia.AddHours(7).AddMinutes(30 + (i % 8) * 18);
+            await service.CriarReservaAsync(new CriarReservaDto
+            {
+                LaboratorioId = 9,
+                UsuarioId = _professor2Id,
+                DataInicio = horaInicio,
+                DataFim = horaInicio.AddMinutes(15),
+                Finalidade = $"Reserva {i + 1}",
+                Recorrente = false
+            });
+        }
+
+        var act = () => service.CriarReservaAsync(new CriarReservaDto
+        {
+            LaboratorioId = 9,
+            UsuarioId = _professor2Id,
+            DataInicio = dataBase.AddHours(22),
+            DataFim = dataBase.AddHours(22).AddMinutes(15),
+            Finalidade = "Reserva excedente",
+            Recorrente = false
+        });
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Solicite permissão ao administrador*");
     }
 
     [Fact]
@@ -206,7 +280,7 @@ public class ReservaServiceTests
         var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(CriarReserva_QuandoProfessorAgendarAlemDe14Dias_DeveLancarExcecaoRegraInstitucional));
         var service = new ReservaService(context);
 
-        var foraDoPrazo = DateTime.UtcNow.Date.AddDays(15); // 1 dia além da janela de 14 dias
+        var foraDoPrazo = DateTime.UtcNow.Date.AddDays(16); // 1 dia além da janela de 15 dias
         var dto = new CriarReservaDto
         {
             LaboratorioId = 9,
@@ -220,7 +294,7 @@ public class ReservaServiceTests
         // Act & Assert
         var act = () => service.CriarReservaAsync(dto);
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*até 14 dias de antecedência*");
+            .WithMessage("*até 15 dias de antecedência*");
     }
 
     [Fact]
@@ -239,13 +313,13 @@ public class ReservaServiceTests
             DataFim = dataInicio.AddHours(21).AddMinutes(10),
             Finalidade = "Recorrência que estoura o prazo",
             Recorrente = true,
-            QuantidadeSemanas = 2 // última ocorrência: dia 17 (> 14)
+            QuantidadeSemanas = 1 // repetição do professor: dia 17 (> 15)
         };
 
         // Act & Assert
         var act = () => service.CriarReservaAsync(dto);
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*até 14 dias de antecedência*");
+            .WithMessage("*até 15 dias de antecedência*");
     }
 
     [Fact]

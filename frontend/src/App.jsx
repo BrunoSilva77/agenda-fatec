@@ -9,28 +9,31 @@ import { HeroBanner } from './components/HeroBanner';
 import { CalloutContato } from './components/CalloutContato';
 import { FooterFatec } from './components/FooterFatec';
 import { FiltroLaboratorios } from './components/FiltroLaboratorios';
-import { CalendarioMes } from './components/CalendarioMes';
+import { Calendario } from './components/Calendario';
 import { ModalAdminSalas } from './components/ModalAdminSalas';
 import { dentroDoPrazo, strData, LIMITE_DIAS_AGENDAMENTO } from './utils/regrasAgendamento';
 import { ModalNovaReserva } from './components/ModalNovaReserva';
 import { ModalDia } from './components/ModalDia';
-import { ModalResolverConflito } from './components/ModalResolverConflito';
 import { PainelCoordenador } from './components/PainelCoordenador';
 import { TrilhaAuditoriaLgpd } from './components/TrilhaAuditoriaLgpd';
 import { ModoTeste } from './components/ModoTeste';
 import { USUARIOS_TESTE } from './utils/usuariosTeste';
+import { LIMITE_RESERVAS_FUTURAS_PADRAO } from './utils/regrasAgendamento';
 import { Info } from 'lucide-react';
 
 export default function App() {
   // MODO TESTE (remover quando o SIGA integrar): identidade provisória para testar
-  // agendamento, coordenação e auditoria. O `perfil` ainda vale:1=Professor (limite de14
-  // dias),2=Coordenador (sem limite de data, pode cadastrar salas e resolver conflitos).
+  // agendamento, coordenação e auditoria. O `perfil` ainda vale: 1=Professor (15 dias,
+  // limite de reservas futuras), 2=Administrador (sem limites).
+  const [usuarios, setUsuarios] = useState(USUARIOS_TESTE);
   const [usuarioAtivo, setUsuarioAtivo] = useState(USUARIOS_TESTE[0]);
+  const [limiteAgendamentos, setLimiteAgendamentos] = useState(LIMITE_RESERVAS_FUTURAS_PADRAO);
   const trocarUsuarioTeste = (id) =>
-    setUsuarioAtivo(USUARIOS_TESTE.find((u) => u.id === id) || USUARIOS_TESTE[0]);
+    setUsuarioAtivo(usuarios.find((u) => u.id === id) || usuarios[0]);
 
   const [tabAtiva, setTabAtiva] = useState('mapa');
   const [laboratorios, setLaboratorios] = useState([]);
+  const [labsCarregados, setLabsCarregados] = useState(false);
   const [labSelecionadoId, setLabSelecionadoId] = useState(1);
   const [reservas, setReservas] = useState([]);
   const [auditorias, setAuditorias] = useState([]);
@@ -38,19 +41,45 @@ export default function App() {
   // Modais
   const [diaParaReserva, setDiaParaReserva] = useState(null); // { data, slots }
   const [diaInfo, setDiaInfo] = useState(null); // popup do dia: { data, slots, podeAgendar, motivo }
-  const [conflitoParaResolver, setConflitoParaResolver] = useState(null);
   const [adminSalaAberto, setAdminSalaAberto] = useState(false);
   const [mensagemSucesso, setMensagemSucesso] = useState('');
 
+  // Sem sala cadastrada não há o que agendar — o calendário e o modal ficam
+  // indisponíveis até a coordenação cadastrar a primeira sala.
+  const semSalas = labsCarregados && laboratorios.length === 0;
+
   const carregarDados = async () => {
-    const labs = await api.getLaboratorios();
-    setLaboratorios(labs);
+    try {
+      const labs = await api.getLaboratorios();
+      setLaboratorios(labs);
+      // Se a primeira sala não existir mais, o chip selecionado deixa de apontar
+      // para nada — volta para a visão geral.
+      setLabSelecionadoId(atual => (labs.some(l => l.id === atual) ? atual : null));
+    } catch (erro) {
+      exibirNotificacao(erro.message || 'Não foi possível carregar os laboratórios.');
+    } finally {
+      setLabsCarregados(true);
+    }
 
     const todasReservas = await api.getReservas();
     setReservas(todasReservas);
 
     const logs = await api.getAuditoriasLgpd();
     setAuditorias(logs);
+
+    try {
+      const listaUsuarios = await api.getUsuarios();
+      setUsuarios(listaUsuarios);
+      setUsuarioAtivo(atual => {
+        const atualizado = listaUsuarios.find(u => u.id === atual?.id);
+        return atualizado ? { ...atual, ...atualizado } : atual;
+      });
+    } catch { /* mantém usuários carregados */ }
+
+    try {
+      const config = await api.getConfiguracaoAgendamento();
+      setLimiteAgendamentos(Number(config?.limiteAgendamentosFuturos) || LIMITE_RESERVAS_FUTURAS_PADRAO);
+    } catch { /* mantém limite padrão */ }
   };
 
   useEffect(() => {
@@ -65,6 +94,10 @@ export default function App() {
   // Clique num dia do calendário → abre o popup do dia (lista os agendamentos da sala);
   // se o dia for agendável, o popup traz o botão "Agendar neste dia"
   const handleSelecionarDia = async (data) => {
+    if (semSalas) {
+      exibirNotificacao('Nenhum laboratório cadastrado. A Coordenação pode cadastrar salas pelo botão "Nova Sala".');
+      return;
+    }
     if (!usuarioAtivo) {
       exibirNotificacao('A identificação do professor será fornecida pelo portal SIGA.');
       return;
@@ -106,27 +139,50 @@ export default function App() {
     setLaboratorios(labs);
     exibirNotificacao('Laboratório cadastrado com sucesso.');
   };
+
+  // Excluir sala — restrito à Coordenação. A API recusa quando a sala ainda tem
+  // reservas no histórico (FK Restrict + trilha de auditoria LGPD).
+  const handleExcluirSala = async (lab) => {
+    if (usuarioAtivo?.perfil !== 2) {
+      exibirNotificacao('Apenas a Coordenação/Administração pode excluir salas.');
+      return;
+    }
+    const confirmar = window.confirm(
+      `Excluir a sala "${lab.nome}"?\n\n` +
+      'A sala e sua grade de horários serão removidas. ' +
+      'Se existir alguma reserva registrada para ela, a exclusão será recusada para preservar o histórico.'
+    );
+    if (!confirmar) return;
+
+    try {
+      await api.excluirLaboratorio(lab.id, usuarioAtivo.id);
+      const labs = await api.getLaboratorios();
+      setLaboratorios(labs);
+      // Se a sala excluída era a selecionada, volta para a visão geral
+      setLabSelecionadoId(atual => (atual === lab.id ? null : atual));
+      exibirNotificacao(`Sala "${lab.nome}" excluída com sucesso.`);
+    } catch (erro) {
+      exibirNotificacao(erro.message || 'Não foi possível excluir a sala.');
+    }
+  };
   const handleCriarReserva = async (dados) => {
     const criadas = await api.criarReserva(dados);
     setDiaInfo(null); // fecha também o popup do dia
     await carregarDados();
     const total = Array.isArray(criadas) ? criadas.length : 1;
-    const conflitos = Array.isArray(criadas) ? criadas.filter((r) => Number(r.status) === 2).length : 0;
-    if (conflitos > 0) {
-      exibirNotificacao(
-        `${total} agendamento(s) criado(s) para ${dados.finalidade} — ${conflitos} dia(s) já ocupado(s) ficaram Em conflito, aguardando mediação da coordenação.`
-      );
-    } else if (total > 1) {
+    if (total > 1) {
       exibirNotificacao(`${total} agendamentos criados para ${dados.finalidade}!`);
     } else {
       exibirNotificacao(`Reserva confirmada para ${dados.finalidade}!`);
     }
   };
 
-  const handleResolverConflito = async (reservaId, dados) => {
-    await api.resolverConflito(reservaId, dados);
-    await carregarDados();
-    exibirNotificacao('Conflito mediado com sucesso pela Coordenação!');
+  const handleUsuariosAtualizados = (lista) => {
+    setUsuarios(lista);
+    setUsuarioAtivo(atual => {
+      const atualizado = lista.find(u => u.id === atual?.id);
+      return atualizado ? { ...atual, ...atualizado } : atual;
+    });
   };
 
   const handleCancelarReserva = async (reservaId) => {
@@ -162,22 +218,30 @@ export default function App() {
               <hr />
             </div>
 
-            <FiltroLaboratorios
-              laboratorios={laboratorios}
-              labSelecionadoId={labSelecionadoId}
-              onSelecionarLab={setLabSelecionadoId}
-              onAdicionarSala={usuarioAtivo?.perfil === 2 ? () => setAdminSalaAberto(true) : undefined}
-            />
-
-            <CalendarioMes
-              laboratorioId={labSelecionadoId}
-              lab={laboratorios.find(l => l.id === labSelecionadoId) || null}
-              laboratorios={laboratorios}
-              reservas={reservas}
-              onSelecionarDia={handleSelecionarDia}
-              usuario={usuarioAtivo}
-              diaSelecionado={diaParaReserva?.data || diaInfo?.data || null}
-            />
+            {/* Chips e estado vazio: sem sala cadastrada não há grade a mostrar —
+                o calendário some para não sugerir agendamento em sala inexistente.
+                Com salas, o filtro por sala vive no trilho lateral do Calendario. */}
+            {semSalas ? (
+              <FiltroLaboratorios
+                laboratorios={laboratorios}
+                labSelecionadoId={labSelecionadoId}
+                onSelecionarLab={setLabSelecionadoId}
+                onAdicionarSala={usuarioAtivo?.perfil === 2 ? () => setAdminSalaAberto(true) : undefined}
+                semSalas
+              />
+            ) : (
+              <Calendario
+                laboratorioId={labSelecionadoId}
+                laboratorios={laboratorios}
+                reservas={reservas}
+                onSelecionarDia={handleSelecionarDia}
+                onSelecionarLab={setLabSelecionadoId}
+                usuario={usuarioAtivo}
+                diaSelecionado={diaParaReserva?.data || diaInfo?.data || null}
+                onAdicionarSala={usuarioAtivo?.perfil === 2 ? () => setAdminSalaAberto(true) : undefined}
+                onExcluirSala={usuarioAtivo?.perfil === 2 ? handleExcluirSala : undefined}
+              />
+            )}
 
             {!usuarioAtivo && (
               <p className="siga-note">
@@ -200,9 +264,11 @@ export default function App() {
             </div>
             <PainelCoordenador
               reservas={reservas}
-              onResolverConflito={(conflito) => setConflitoParaResolver(conflito)}
+              usuario={usuarioAtivo}
+              limiteAgendamentos={limiteAgendamentos}
+              onLimiteAtualizado={setLimiteAgendamentos}
+              onUsuariosAtualizados={handleUsuariosAtualizados}
               onCancelarReserva={handleCancelarReserva}
-              onAdicionarLaboratorio={handleAdicionarLaboratorio}
             />
           </div>
         </section>
@@ -270,23 +336,16 @@ export default function App() {
           labs={laboratorios}
           labNome={laboratorios.find(l => l.id === labSelecionadoId)?.nome || `Laboratório ${labSelecionadoId}`}
           usuario={usuarioAtivo}
+          reservas={reservas}
+          limiteAgendamentos={limiteAgendamentos}
           onCarregarSlots={(idLab, data) => api.getDisponibilidade(idLab, data).then(r => r.slots)}
           onClose={() => setDiaParaReserva(null)}
           onSucesso={handleCriarReserva}
         />
       )}
 
-      {conflitoParaResolver && usuarioAtivo && (
-        <ModalResolverConflito
-          slot={conflitoParaResolver}
-          coordenador={usuarioAtivo}
-          onClose={() => setConflitoParaResolver(null)}
-          onSucesso={handleResolverConflito}
-        />
-      )}
-
       {/* Painel do modo teste (identidade provisória — remover na integração SIGA) */}
-      <ModoTeste usuarioId={usuarioAtivo.id} onTrocar={trocarUsuarioTeste} />
+      <ModoTeste usuarios={usuarios} usuarioId={usuarioAtivo.id} onTrocar={trocarUsuarioTeste} />
 
       <FooterFatec />
     </>

@@ -56,8 +56,8 @@ export function ModalDia({ data, lab, labNome, laboratorios = [], mostrarTodasSa
           {ordenadas.length === 0 ? (
             <div style={{
               display: 'flex', gap: 8, alignItems: 'flex-start',
-              background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 'var(--radius-md)',
-              padding: '14px 16px', fontSize: '0.85rem', color: '#065F46', fontWeight: 600
+              background: 'var(--bg-available)', border: '1px solid var(--border-available)', borderRadius: 'var(--radius-md)',
+              padding: '14px 16px', fontSize: '0.85rem', color: 'var(--color-available-text)', fontWeight: 600
             }}>
               <span style={{
                 width: 10, height: 10, borderRadius: '50%', background: '#16a34a',
@@ -68,18 +68,17 @@ export function ModalDia({ data, lab, labNome, laboratorios = [], mostrarTodasSa
           ) : (
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
               {ordenadas.map(r => {
-                const conflito = r.status === 2;
                 const { labRes, estilo } = estiloDaReserva(r);
                 return (
                   <li key={r.id} style={{
                     display: 'flex', gap: 10, alignItems: 'flex-start',
-                    border: `1px solid ${conflito ? '#FDE68A' : 'var(--border-light)'}`,
-                    background: conflito ? '#FFFBEB' : '#fff',
+                    border: '1px solid var(--border-light)',
+                    background: 'var(--bg-surface)',
                     borderRadius: 'var(--radius-md)', padding: '12px 14px'
                   }}>
                     <span style={{
                       width: 10, height: 10, borderRadius: '50%', flexShrink: 0, marginTop: 4,
-                      background: conflito ? '#b45309' : estilo.solid
+                      background: estilo.solid
                     }} />
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
@@ -104,16 +103,6 @@ export function ModalDia({ data, lab, labNome, laboratorios = [], mostrarTodasSa
                       {r.observacao && (
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                           Obs.: {r.observacao}
-                        </div>
-                      )}
-                      {conflito && (
-                        <div style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6,
-                          fontSize: '0.72rem', fontWeight: 700, color: '#92400E',
-                          background: '#FEF3C7', border: '1px solid #FDE68A',
-                          borderRadius: 4, padding: '2px 8px'
-                        }}>
-                          Em conflito — aguardando mediação da coordenação
                         </div>
                       )}
                     </div>

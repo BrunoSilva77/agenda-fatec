@@ -1,8 +1,9 @@
 // Regras institucionais de agendamento de laboratórios.
-// Professores (Fatec e ETEC) só podem reservar salas com até 14 dias de antecedência.
+// Professores (Fatec e ETEC) só podem reservar salas com até 15 dias de antecedência.
 // Quem tem o cargo de admin (perfil 2 — Coordenador/Administrador no enum PerfilUsuario)
-// pode agendar sem limite de antecedência.
-export const LIMITE_DIAS_AGENDAMENTO = 14;
+// pode agendar sem limite de antecedência e sem limite de reservas futuras.
+export const LIMITE_DIAS_AGENDAMENTO = 15;
+export const LIMITE_RESERVAS_FUTURAS_PADRAO = 20;
 
 export const strData = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -32,12 +33,19 @@ export const dentroDoPrazo = (dataStr, usuario) => {
   return lim === null ? true : dataStr <= lim;
 };
 
-// Datas (YYYY-MM-DD) do agendamento recorrente: dias úteis (seg–sex) entre a data
-// marcada e marca + 7*semanas (inclusive) — mesma regra do backend.
-// Ex.: marcado na terça 20/10 com 1 semana → 20,21,22,23,26 e 27/10 (pula o fim de semana).
-export function datasRecorrencia(dataStr, semanas) {
+// Datas (YYYY-MM-DD) do agendamento recorrente.
+// - Admin: dias úteis (seg–sex) entre a data marcada e marca + 7*semanas (inclusive).
+// - Professor: apenas a data marcada e o mesmo dia da semana seguinte.
+export function datasRecorrencia(dataStr, semanas, admin = false) {
   const base = new Date(`${dataStr}T12:00:00`);
   if (Number.isNaN(base.getTime())) return [];
+
+  if (!admin) {
+    const proxima = new Date(base);
+    proxima.setDate(proxima.getDate() + 7);
+    return [dataStr, strData(proxima)];
+  }
+
   const fim = new Date(base);
   fim.setDate(fim.getDate() + (Number(semanas) || 1) * 7);
   const datas = [];
@@ -48,3 +56,11 @@ export function datasRecorrencia(dataStr, semanas) {
   }
   return datas;
 }
+
+export const contarReservasFuturas = (reservas, usuarioId, agora = new Date()) =>
+  (reservas || []).filter((r) =>
+    r &&
+    r.usuarioId === usuarioId &&
+    Number(r.status) !== 3 &&
+    new Date(r.dataFim) >= agora
+  ).length;

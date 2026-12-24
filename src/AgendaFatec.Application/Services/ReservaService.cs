@@ -10,7 +10,7 @@ namespace AgendaFatec.Application.Services;
 public class ReservaService : IReservaService
 {
     // Regras institucionais de agendamento
-    private const int LimiteDiasAgendamento = 14;    // janela de antecedência dos professores (coordenação é isenta)
+    private const int LimiteDiasAgendamento = 15;    // janela de antecedência dos professores (coordenação é isenta)
     private const int LimiteSemanasRecorrencia = 2;  // teto da reserva recorrente
 
     private readonly AgendaFatecDbContext _context;
@@ -25,6 +25,7 @@ public class ReservaService : IReservaService
         var reserva = await _context.Reservas
             .Include(r => r.Laboratorio)
             .Include(r => r.Usuario)
+            .Include(r => r.ReservasEquipamentos).ThenInclude(re => re.Equipamento)
             .FirstOrDefaultAsync(r => r.Id == id);
 
         return reserva == null ? null : MapearParaDto(reserva);
@@ -35,6 +36,7 @@ public class ReservaService : IReservaService
         var query = _context.Reservas
             .Include(r => r.Laboratorio)
             .Include(r => r.Usuario)
+            .Include(r => r.ReservasEquipamentos).ThenInclude(re => re.Equipamento)
             .AsNoTracking();
 
         if (laboratorioId.HasValue)
@@ -135,23 +137,26 @@ public class ReservaService : IReservaService
         var usuario = await _context.Usuarios.FindAsync(dto.UsuarioId)
             ?? throw new KeyNotFoundException("Usuário solicitante não encontrado.");
 
-        // 2. Regra de Recorrência: máximo 2 semanas (evita monopólio de laboratórios)
+        var ehAdministrador = usuario.Perfil == PerfilUsuario.Coordenador;
+
+        // 2. Regra de Recorrência: máximo 2 semanas para administradores.
+        //    Professores podem repetir apenas o mesmo dia da semana seguinte.
         if (dto.Recorrente && (dto.QuantidadeSemanas < 1 || dto.QuantidadeSemanas > LimiteSemanasRecorrencia))
             throw new InvalidOperationException($"Regra Institucional: o agendamento recorrente é limitado a no máximo {LimiteSemanasRecorrencia} semanas.");
 
+        if (dto.Recorrente && !ehAdministrador && dto.QuantidadeSemanas > 1)
+            throw new InvalidOperationException("Professores podem repetir o agendamento apenas no mesmo dia da semana seguinte.");
+
         int totalOcorrencias = dto.Recorrente ? dto.QuantidadeSemanas : 1;
+        if (!ehAdministrador && dto.Recorrente) totalOcorrencias = 1;
+        var datasOcorrencias = ObterDatasOcorrencias(dto.DataInicio, dto.Recorrente, totalOcorrencias, ehAdministrador).ToList();
 
-        // 3. Regra de antecedência: professores (Fatec/ETEC) agendam com até 14 dias.
+        // 3. Regra de antecedência: professores (Fatec/ETEC) agendam com até 15 dias.
         //    Coordenadores/Administradores (perfil 2) não têm limite de data.
-        if (usuario.Perfil != PerfilUsuario.Coordenador)
+        if (!ehAdministrador)
         {
-            // DateTime.Now.Date: regra calculada no horário local (igual à validação do front)
             var dataLimite = DateTime.Now.Date.AddDays(LimiteDiasAgendamento);
-            // Recorrência gera dias úteis até marca + 7*N (inclusive); reserva simples = a própria data.
-            var ultimaOcorrencia = dto.Recorrente
-                ? dto.DataInicio.AddDays(totalOcorrencias * 7)
-                : dto.DataInicio;
-
+            var ultimaOcorrencia = datasOcorrencias.LastOrDefault();
             if (ultimaOcorrencia.Date > dataLimite)
                 throw new InvalidOperationException(
                     $"Regra Institucional: professores só podem agendar com até {LimiteDiasAgendamento} dias de antecedência (até {dataLimite:dd/MM/yyyy}).");
@@ -163,39 +168,102 @@ public class ReservaService : IReservaService
         if (!laboratorio.Ativo)
             throw new InvalidOperationException("O laboratório selecionado encontra-se inativo para reservas.");
 
+        // 4. Equipamentos pedidos: resolve no catálogo (código estável vindo do frontend)
+        var codigosEquipamentos = dto.Equipamentos?
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Select(c => c.Trim())
+            .Distinct()
+            .ToList() ?? new List<string>();
+
+        var equipamentosSelecionados = new List<Equipamento>();
+        if (codigosEquipamentos.Count > 0)
+        {
+            equipamentosSelecionados = await _context.Equipamentos
+                .Where(e => codigosEquipamentos.Contains(e.Id) && e.Ativo)
+                .ToListAsync();
+
+            var naoEncontrados = codigosEquipamentos
+                .Where(c => !equipamentosSelecionados.Any(e => e.Id == c))
+                .ToList();
+            if (naoEncontrados.Count > 0)
+                throw new InvalidOperationException(
+                    $"Equipamento(s) não encontrado(s) no catálogo ou inativo(s): {string.Join(", ", naoEncontrados)}. " +
+                    "Atualize a lista de equipamentos e tente novamente.");
+        }
+
         Guid? recorrenciaGrupoId = dto.Recorrente ? Guid.NewGuid() : null;
         var novasReservas = new List<Reserva>();
 
-        // Recorrência = dias úteis (seg–sex) entre a data marcada e marca + 7*semanas
-        // (inclusive). Ex.: marcado na terça 20/10 com 1 semana → 20,21,22,23,26 e 27/10.
-        var datasOcorrencias = ObterDatasOcorrencias(dto.DataInicio, dto.Recorrente, totalOcorrencias);
-
-        // 3. Execução em transação com controle atômico e tratamento de concorrência
+        // 4. Execução em transação com controle atômico e tratamento de concorrência
         using var transaction = await _context.Database.BeginTransactionAsync();
         try
         {
-            int conflitantes = 0;
+            // 5. Limite de reservas futuras para professores (administradores são isentos).
+            //    Permissões aprovadas e ainda não utilizadas liberam reservas extras.
+            if (!ehAdministrador)
+            {
+                var limite = await ObterLimiteReservasFuturasAsync();
+                var reservasFuturas = await _context.Reservas.CountAsync(r =>
+                    r.UsuarioId == usuario.Id &&
+                    r.Status != StatusReserva.Cancelada &&
+                    r.DataFim >= DateTime.Now);
+
+                var totalDepois = reservasFuturas + datasOcorrencias.Count;
+                if (totalDepois > limite)
+                {
+                    var extrasNecessarios = totalDepois - limite;
+                    var permissoes = await _context.SolicitacoesPermissao
+                        .Where(s => s.UsuarioId == usuario.Id &&
+                                    s.Status == StatusSolicitacaoPermissao.Aprovada &&
+                                    s.UtilizadaEm == null)
+                        .OrderBy(s => s.ProcessadaEm ?? s.CriadaEm)
+                        .Take(extrasNecessarios)
+                        .ToListAsync();
+
+                    if (permissoes.Count < extrasNecessarios)
+                        throw new InvalidOperationException(
+                            $"Limite de {limite} reservas futuras atingido. Solicite permissão ao administrador para agendar além do limite.");
+
+                    var agoraUtc = DateTime.UtcNow;
+                    foreach (var permissao in permissoes)
+                        permissao.UtilizadaEm = agoraUtc;
+                }
+            }
+
             foreach (var inicioInstancia in datasOcorrencias)
             {
                 var fimInstancia = inicioInstancia + (dto.DataFim - dto.DataInicio);
 
-                // Regra: First-Come, First-Served - Verifica sobreposição exata
+                // Regra: First-Come, First-Served - Verifica sobreposição exata.
+                // Conflitos são sempre recusados (não há mais opção de "Em conflito").
                 bool existeConflito = await _context.Reservas.AnyAsync(r =>
                     r.LaboratorioId == dto.LaboratorioId &&
                     r.Status != StatusReserva.Cancelada &&
                     r.DataInicio < fimInstancia &&
                     r.DataFim > inicioInstancia);
 
-                // Reserva simples em horário ocupado → recusa (quem chegou primeiro fica).
-                if (existeConflito && !dto.Recorrente)
+                if (existeConflito)
                 {
                     throw new InvalidOperationException(
                         $"Conflito de horário detectado: O laboratório já possui reserva no período de {inicioInstancia:dd/MM/yyyy HH:mm} a {fimInstancia:HH:mm}. Operação cancelada.");
                 }
 
-                // Na recorrência, dias já ocupados entram como "Em conflito" para mediação
-                // da coordenação — os demais dias do período são criados normalmente.
-                if (existeConflito) conflitantes++;
+                // Equipamento EXCLUSIVO (ex: carrinho de notebooks) já reservado por outro
+                // professor no mesmo intervalo → recusa em qualquer situação (não há
+                // mediação: o item é único e não dá para dividir entre duas aulas).
+                foreach (var equipamento in equipamentosSelecionados.Where(e => e.Exclusivo))
+                {
+                    bool equipamentoOcupado = await _context.ReservaEquipamentos.AnyAsync(re =>
+                        re.EquipamentoId == equipamento.Id &&
+                        re.Reserva.Status != StatusReserva.Cancelada &&
+                        re.Reserva.DataInicio < fimInstancia &&
+                        re.Reserva.DataFim > inicioInstancia);
+
+                    if (equipamentoOcupado)
+                        throw new InvalidOperationException(
+                            $"Equipamento exclusivo já reservado neste horário: {equipamento.Nome} " +
+                            $"({inicioInstancia:dd/MM/yyyy HH:mm} a {fimInstancia:HH:mm}). Escolha outro horário.");
+                }
 
                 var novaReserva = new Reserva
                 {
@@ -206,13 +274,23 @@ public class ReservaService : IReservaService
                     DataFim = fimInstancia,
                     Finalidade = dto.Finalidade,
                     Observacao = dto.Observacao,
-                    Status = existeConflito ? StatusReserva.EmConflito : StatusReserva.Confirmada,
+                    Status = StatusReserva.Confirmada,
                     RecorrenciaGrupoId = recorrenciaGrupoId,
                     CriadoEm = DateTime.UtcNow
                 };
 
                 novasReservas.Add(novaReserva);
                 await _context.Reservas.AddAsync(novaReserva);
+
+                // Vínculos Reserva × Equipamento (mesmos itens em todas as ocorrências)
+                foreach (var equipamento in equipamentosSelecionados)
+                {
+                    await _context.ReservaEquipamentos.AddAsync(new ReservaEquipamento
+                    {
+                        ReservaId = novaReserva.Id,
+                        EquipamentoId = equipamento.Id
+                    });
+                }
             }
 
             // Trilha de Auditoria LGPD
@@ -224,7 +302,9 @@ public class ReservaService : IReservaService
                 EntidadeAfetada = "Reserva",
                 RegistroId = recorrenciaGrupoId?.ToString() ?? novasReservas[0].Id.ToString(),
                 Detalhes = $"Reserva criada para Lab {laboratorio.Id} ({dto.Finalidade}) - Total instâncias: {novasReservas.Count}" +
-                    (conflitantes > 0 ? $" ({conflitantes} em conflito, pendente de mediação)" : string.Empty),
+                    (equipamentosSelecionados.Count > 0
+                        ? $" Equipamentos: {string.Join(", ", equipamentosSelecionados.Select(e => e.Nome))}."
+                        : string.Empty),
                 IpOrigem = ipOrigem,
                 DataHoraUtc = DateTime.UtcNow
             });
@@ -237,6 +317,7 @@ public class ReservaService : IReservaService
             var reservasSalvas = await _context.Reservas
                 .Include(r => r.Laboratorio)
                 .Include(r => r.Usuario)
+                .Include(r => r.ReservasEquipamentos).ThenInclude(re => re.Equipamento)
                 .Where(r => ids.Contains(r.Id))
                 .OrderBy(r => r.DataInicio)
                 .ToListAsync();
@@ -255,12 +336,27 @@ public class ReservaService : IReservaService
         }
     }
 
-    // Datas das ocorrências: dias úteis (seg–sex) entre a data marcada e
-    // marca + 7*semanas (inclusive). Reserva simples = apenas a própria data.
-    private static IEnumerable<DateTime> ObterDatasOcorrencias(DateTime dataInicio, bool recorrente, int totalSemanas)
+    private async Task<int> ObterLimiteReservasFuturasAsync()
+    {
+        var limite = await _context.ConfiguracoesAgendamento
+            .AsNoTracking()
+            .Where(c => c.Id == ConfiguracaoAgendamento.IdPadrao)
+            .Select(c => (int?)c.LimiteAgendamentosFuturos)
+            .FirstOrDefaultAsync();
+
+        return limite ?? ConfiguracaoAgendamento.LimitePadraoReservasFuturas;
+    }
+
+    // Datas das ocorrências:
+    // - Admin: dias úteis (seg–sex) entre a data marcada e marca + 7*semanas.
+    // - Professor: apenas a data marcada e o mesmo dia da semana seguinte.
+    private static IEnumerable<DateTime> ObterDatasOcorrencias(DateTime dataInicio, bool recorrente, int totalSemanas, bool ehAdministrador)
     {
         if (!recorrente)
             return new[] { dataInicio };
+
+        if (!ehAdministrador)
+            return new[] { dataInicio, dataInicio.AddDays(7) };
 
         var fim = dataInicio.Date.AddDays(totalSemanas * 7);
         var datas = new List<DateTime>();
@@ -288,6 +384,7 @@ public class ReservaService : IReservaService
         var reserva = await _context.Reservas
             .Include(r => r.Laboratorio)
             .Include(r => r.Usuario)
+            .Include(r => r.ReservasEquipamentos).ThenInclude(re => re.Equipamento)
             .FirstOrDefaultAsync(r => r.Id == reservaId)
             ?? throw new KeyNotFoundException($"Reserva {reservaId} não encontrada.");
 
@@ -331,6 +428,7 @@ public class ReservaService : IReservaService
 
         var reserva = await _context.Reservas
             .Include(r => r.Usuario)
+            .Include(r => r.ReservasEquipamentos).ThenInclude(re => re.Equipamento)
             .FirstOrDefaultAsync(r => r.Id == reservaId)
             ?? throw new KeyNotFoundException("Reserva não encontrada.");
 
@@ -379,7 +477,11 @@ public class ReservaService : IReservaService
             Justificativa = reserva.Justificativa,
             Observacao = reserva.Observacao,
             CriadoEm = reserva.CriadoEm,
-            ResolvidoPorCoordenadorId = reserva.ResolvidoPorCoordenadorId
+            ResolvidoPorCoordenadorId = reserva.ResolvidoPorCoordenadorId,
+            Equipamentos = reserva.ReservasEquipamentos?
+                .Where(re => re.Equipamento != null)
+                .Select(re => re.Equipamento.Id)
+                .ToList() ?? new List<string>()
         };
     }
 }
