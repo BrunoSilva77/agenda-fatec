@@ -1,4 +1,5 @@
 using AgendaFatec.Application.Interfaces;
+using AgendaFatec.Application.Options;
 using AgendaFatec.Application.Services;
 using AgendaFatec.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,11 @@ builder.Services.AddDbContext<AgendaFatecDbContext>(options =>
 
     options.UseMySql(connectionString, serverVersion);
 });
+
+// Configuração de notificações por e-mail (SMTP)
+var emailSettings = builder.Configuration.GetSection(EmailSettings.Secao).Get<EmailSettings>() ?? new EmailSettings();
+builder.Services.AddSingleton(emailSettings);
+builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 
 // Injeção de Dependência dos Serviços de Aplicação
 builder.Services.AddScoped<IReservaService, ReservaService>();

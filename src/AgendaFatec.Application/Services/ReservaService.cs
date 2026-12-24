@@ -1,5 +1,6 @@
 using AgendaFatec.Application.DTOs;
 using AgendaFatec.Application.Interfaces;
+using AgendaFatec.Application.Options;
 using AgendaFatec.Domain.Entities;
 using AgendaFatec.Domain.Enums;
 using AgendaFatec.Infrastructure.Data;
@@ -14,10 +15,17 @@ public class ReservaService : IReservaService
     private const int LimiteSemanasRecorrencia = 2;  // teto da reserva recorrente
 
     private readonly AgendaFatecDbContext _context;
+    private readonly IEmailService? _emailService;
+    private readonly EmailSettings? _emailSettings;
 
-    public ReservaService(AgendaFatecDbContext context)
+    public ReservaService(
+        AgendaFatecDbContext context,
+        IEmailService? emailService = null,
+        EmailSettings? emailSettings = null)
     {
         _context = context;
+        _emailService = emailService;
+        _emailSettings = emailSettings;
     }
 
     public async Task<ReservaDto?> ObterPorIdAsync(Guid id)
@@ -322,6 +330,8 @@ public class ReservaService : IReservaService
                 .OrderBy(r => r.DataInicio)
                 .ToListAsync();
 
+            await NotificarRecursosPorEmailAsync(laboratorio, usuario, equipamentosSelecionados, reservasSalvas);
+
             return reservasSalvas.Select(MapearParaDto);
         }
         catch (DbUpdateConcurrencyException)
@@ -345,6 +355,88 @@ public class ReservaService : IReservaService
             .FirstOrDefaultAsync();
 
         return limite ?? ConfiguracaoAgendamento.LimitePadraoReservasFuturas;
+    }
+
+    private async Task NotificarRecursosPorEmailAsync(
+        Laboratorio laboratorio,
+        Usuario solicitante,
+        List<Equipamento> equipamentosSelecionados,
+        List<Reserva> reservasSalvas)
+    {
+        if (_emailService == null || reservasSalvas.Count == 0)
+            return;
+
+        try
+        {
+            var emailsLaboratorio = new[] { laboratorio.EmailNotificacao1, laboratorio.EmailNotificacao2 }
+                .Where(e => !string.IsNullOrWhiteSpace(e))
+                .Select(e => e!.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var horarios = string.Join("\n", reservasSalvas.Select(r =>
+                $"- {r.DataInicio:dd/MM/yyyy} das {r.DataInicio:HH:mm} às {r.DataFim:HH:mm}"));
+
+            if (equipamentosSelecionados.Count > 0)
+            {
+                var emailsEquipamentos = equipamentosSelecionados
+                    .SelectMany(e => new[] { e.EmailNotificacao1, e.EmailNotificacao2 })
+                    .Where(e => !string.IsNullOrWhiteSpace(e))
+                    .Select(e => e!.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var destinatarios = new List<string>(emailsEquipamentos);
+                destinatarios.AddRange(emailsLaboratorio);
+
+                if (emailsEquipamentos.Count == 0 && !string.IsNullOrWhiteSpace(_emailSettings?.EmailTecnicoPadrao))
+                    destinatarios.Add(_emailSettings.EmailTecnicoPadrao.Trim());
+
+                destinatarios = destinatarios
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (destinatarios.Count == 0)
+                    return;
+
+                var incluiCarrinho = equipamentosSelecionados.Any(e =>
+                    string.Equals(e.Id, "carrinho-notebooks", StringComparison.OrdinalIgnoreCase) ||
+                    e.Nome.Contains("carrinho", StringComparison.OrdinalIgnoreCase));
+
+                var assunto = incluiCarrinho
+                    ? $"[Agenda FATEC] Solicitação de Carrinho / Equipamentos — {laboratorio.Nome}"
+                    : $"[Agenda FATEC] Solicitação de Equipamentos — {laboratorio.Nome}";
+
+                var listaEquipamentos = string.Join("\n", equipamentosSelecionados.Select(e =>
+                    $"- {e.Nome}{(e.Exclusivo ? " [Exclusivo]" : string.Empty)}"));
+
+                var corpoTexto =
+                    "Uma nova solicitação de equipamentos foi registrada no Agenda FATEC.\n\n" +
+                    $"Professor/Solicitante: {solicitante.Nome} ({solicitante.Email})\n" +
+                    $"Laboratório/Sala: {laboratorio.Nome}\n" +
+                    $"Equipamentos solicitados:\n{listaEquipamentos}\n\n" +
+                    $"Horário(s):\n{horarios}\n";
+
+                await _emailService.EnviarAsync(destinatarios, assunto, corpoTexto);
+                return;
+            }
+
+            if (emailsLaboratorio.Count > 0)
+            {
+                var assunto = $"[Agenda FATEC] Nova reserva — {laboratorio.Nome}";
+                var corpoTexto =
+                    "Uma nova reserva foi confirmada no Agenda FATEC.\n\n" +
+                    $"Professor/Solicitante: {solicitante.Nome} ({solicitante.Email})\n" +
+                    $"Laboratório/Sala: {laboratorio.Nome}\n\n" +
+                    $"Horário(s):\n{horarios}\n";
+
+                await _emailService.EnviarAsync(emailsLaboratorio, assunto, corpoTexto);
+            }
+        }
+        catch
+        {
+            // Falha no serviço de notificação não deve interferir na reserva já confirmada.
+        }
     }
 
     // Datas das ocorrências:

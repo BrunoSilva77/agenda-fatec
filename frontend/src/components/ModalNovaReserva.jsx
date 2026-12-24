@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Calendar, Clock, AlertTriangle, ShieldCheck, User, ChevronDown, Trash2, Plus } from 'lucide-react';
+import { X, Calendar, Clock, AlertTriangle, ShieldCheck, User, ChevronDown, Trash2, Plus, Laptop, Check } from 'lucide-react';
 import { dentroDoPrazo, dataLimite, ehAdmin, strData, datasRecorrencia, LIMITE_DIAS_AGENDAMENTO, LIMITE_RESERVAS_FUTURAS_PADRAO, contarReservasFuturas } from '../utils/regrasAgendamento';
 import { estiloLab } from './labCores';
 import { listarEquipamentos } from '../utils/equipamentos';
@@ -14,7 +14,7 @@ const horaComMinutos = (valor, minutos) => {
   return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0') + ':00';
 };
 
-export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [], labNome, usuario, reservas = [], initialSlotId, limiteAgendamentos = LIMITE_RESERVAS_FUTURAS_PADRAO, onCarregarSlots, onClose, onSucesso }) {
+export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [], labNome, usuario, reservas = [], initialSlotId, initialEquipamentos = [], limiteAgendamentos = LIMITE_RESERVAS_FUTURAS_PADRAO, onCarregarSlots, onClose, onSucesso }) {
   // labId nulo = veio do filtro "Todas as salas": a sala é escolhida aqui dentro
   // e a grade de horários da sala escolhida é carregada na troca.
   const [slots, setSlots] = useState(() => slotsIniciais || []);
@@ -28,7 +28,7 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
   const [duracaoMinutos, setDuracaoMinutos] = useState(100);
   // Horário final manual — só aparece na etapa de edição (resumo → Editar).
   const [horaFimManual, setHoraFimManual] = useState('');
-  const [equipamentos, setEquipamentos] = useState([]);
+  const [equipamentos, setEquipamentos] = useState(() => (Array.isArray(initialEquipamentos) ? initialEquipamentos : []));
   const [equipDropAberto, setEquipDropAberto] = useState(false);
   // Catálogo dinâmico: API quando online, localStorage no modo simulado.
   const [catalogo, setCatalogo] = useState(() => listarEquipamentos());
@@ -246,6 +246,22 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
     ? equipamentos.map(id => catalogo.find(item => item.id === id)?.nome).filter(Boolean).join(', ') || 'Nenhum'
     : 'Nenhum';
 
+  // Atalho dedicado para solicitação do Carrinho de notebooks
+  const itemCarrinho = catalogo.find(item => item.id === 'carrinho-notebooks')
+    || catalogo.find(item => /carrinho/i.test(item.nome || ''));
+  const carrinhoMarcado = Boolean(itemCarrinho && equipamentos.includes(itemCarrinho.id));
+  const carrinhoOcupado = Boolean(itemCarrinho && equipamentosIndisponiveis.includes(itemCarrinho.id));
+
+  const alternarCarrinho = () => {
+    if (!itemCarrinho) return;
+    if (carrinhoOcupado && !carrinhoMarcado) return;
+    setEquipamentos(atual => (
+      atual.includes(itemCarrinho.id)
+        ? atual.filter(id => id !== itemCarrinho.id)
+        : [...atual, itemCarrinho.id]
+    ));
+  };
+
   // Coordenação (perfil 2) gerencia o catálogo dentro do próprio dropdown.
   const adicionarAoCatalogo = async () => {
     const nome = novoEquipNome.trim();
@@ -439,6 +455,85 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
         </div>}
       </div>
 
+      {/* Botão dedicado de solicitação de carrinho */}
+      {itemCarrinho && (
+        <div style={{ marginBottom: '14px' }}>
+          <button
+            type="button"
+            disabled={carrinhoOcupado && !carrinhoMarcado}
+            onClick={alternarCarrinho}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              border: carrinhoOcupado
+                ? '1px solid var(--border-danger)'
+                : carrinhoMarcado
+                  ? '1.5px solid var(--cps-red)'
+                  : '1px solid var(--border-light)',
+              background: carrinhoOcupado
+                ? '#FEF2F2'
+                : carrinhoMarcado
+                  ? '#FEF2F2'
+                  : '#F8FAFC',
+              color: carrinhoOcupado ? 'var(--color-danger-text)' : 'var(--text-primary)',
+              cursor: (carrinhoOcupado && !carrinhoMarcado) ? 'not-allowed' : 'pointer',
+              textAlign: 'left',
+              fontFamily: 'inherit'
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+              <Laptop size={17} color={carrinhoOcupado ? 'var(--color-danger)' : 'var(--cps-red)'} style={{ flexShrink: 0 }} />
+              <span>
+                <strong style={{ display: 'block', fontSize: '0.85rem' }}>
+                  {carrinhoMarcado ? `${itemCarrinho.nome} solicitado` : `Solicitar ${itemCarrinho.nome}`}
+                </strong>
+                <small style={{ display: 'block', fontSize: '0.73rem', color: carrinhoOcupado ? 'var(--color-danger-text)' : 'var(--text-secondary)' }}>
+                  {carrinhoOcupado
+                    ? (carrinhoMarcado
+                        ? 'Indisponível neste horário — clique para remover o carrinho ou troque o horário.'
+                        : 'Reservado neste horário por outro professor')
+                    : carrinhoMarcado
+                      ? 'O técnico responsável será notificado por e-mail ao confirmar.'
+                      : 'Clique para incluir o carrinho de notebooks nesta aula.'}
+                </small>
+              </span>
+            </span>
+            <span style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              fontSize: '0.72rem',
+              fontWeight: 800,
+              padding: '3px 9px',
+              borderRadius: 999,
+              whiteSpace: 'nowrap',
+              background: carrinhoOcupado
+                ? 'var(--bg-conflict)'
+                : carrinhoMarcado
+                  ? 'var(--cps-red)'
+                  : 'var(--bg-surface)',
+              color: carrinhoOcupado
+                ? 'var(--color-danger-text)'
+                : carrinhoMarcado
+                  ? '#fff'
+                  : 'var(--text-secondary)',
+              border: carrinhoMarcado && !carrinhoOcupado ? 'none' : '1px solid var(--border-light)'
+            }}>
+              {carrinhoOcupado
+                ? (carrinhoMarcado ? 'Remover' : 'Indisponível')
+                : carrinhoMarcado
+                  ? <><Check size={12} /> Incluído</>
+                  : 'Solicitar'}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Equipamentos para a aula — dropdown no lugar de "Softwares ou Requisitos" */}
       <div style={{ marginBottom: '16px' }}>
         <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, marginBottom: '6px', color: 'var(--text-primary)' }}>
@@ -502,30 +597,31 @@ export function ModalNovaReserva({ data, slots: slotsIniciais, labId, labs = [],
               {catalogo.map(item => {
                 const marcado = equipamentos.includes(item.id);
                 const ocupado = equipamentosIndisponiveis.includes(item.id);
+                const bloqueado = ocupado && !marcado;
                 return (
                   <div
                     key={item.id}
                     role="option"
                     aria-selected={marcado}
-                    onClick={() => { if (!ocupado) setEquipamentos(atual => (marcado ? atual.filter(id => id !== item.id) : [...atual, item.id])); }}
+                    onClick={() => { if (!bloqueado) setEquipamentos(atual => (marcado ? atual.filter(id => id !== item.id) : [...atual, item.id])); }}
                     style={{
                       display: 'flex',
                       alignItems: 'flex-start',
                       gap: 9,
                       padding: '9px 14px',
-                      cursor: ocupado ? 'not-allowed' : 'pointer',
+                      cursor: bloqueado ? 'not-allowed' : 'pointer',
                       fontSize: '0.88rem',
                       background: marcado ? 'var(--bg-subtle, #F1F5F9)' : 'transparent',
-                      opacity: ocupado ? 0.75 : 1
+                      opacity: bloqueado ? 0.75 : 1
                     }}
-                    onMouseEnter={e => { if (!marcado && !ocupado) e.currentTarget.style.background = '#F1F5F9'; }}
+                    onMouseEnter={e => { if (!marcado && !bloqueado) e.currentTarget.style.background = '#F1F5F9'; }}
                     onMouseLeave={e => { e.currentTarget.style.background = marcado ? 'var(--bg-subtle, #F1F5F9)' : 'transparent'; }}
                   >
                     <input
                       type="checkbox"
                       checked={marcado}
-                      disabled={ocupado}
-                      title={ocupado ? 'Reservado neste horário por outro professor' : undefined}
+                      disabled={bloqueado}
+                      title={bloqueado ? 'Reservado neste horário por outro professor' : undefined}
                       onChange={(e) => setEquipamentos(atual =>
                         e.target.checked ? [...atual, item.id] : atual.filter(id => id !== item.id)
                       )}

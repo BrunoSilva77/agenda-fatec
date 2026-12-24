@@ -2,20 +2,33 @@ import React, { useState } from 'react';
 import { Plus, Pencil, X, ShieldAlert, Save } from 'lucide-react';
 import { PALETA_LABS, estiloLab } from './labCores';
 
+const HEX_COR_RE = /^#[0-9a-fA-F]{6}$/;
+
 // Cadastro e edição de sala/laboratório. Restrito à identidade autenticada
 // pelo SIGA com perfil de Coordenador/Administrador.
 export function ModalAdminSalas({ onClose, onCriarSala, onEditarSala, sala = null, emailsSugeridos = [], usuario }) {
   const ehCoordenador = Number(usuario?.perfil) === 2;
   const ehEdicao = Boolean(sala);
+  const corValidaInicial = HEX_COR_RE.test(sala?.cor || '') ? sala.cor : null;
 
   const [erro, setErro] = useState('');
   const [nome, setNome] = useState(() => sala?.nome || '');
   const [capacidade, setCapacidade] = useState(() => sala?.capacidade ?? 30);
   const [perfil, setPerfil] = useState(() => sala?.perfil || (sala?.compartilhadoEtec ? 'Fatec/ETEC' : 'Fatec'));
-  const [cor, setCor] = useState(() => sala?.cor || (sala ? estiloLab(sala).solid : PALETA_LABS[1]));
+  const [cor, setCor] = useState(() => corValidaInicial || PALETA_LABS[(Number(sala?.id) || 1) % PALETA_LABS.length]);
+  const [corAlterada, setCorAlterada] = useState(() => !ehEdicao || Boolean(corValidaInicial));
   const [emailNotificacao1, setEmailNotificacao1] = useState(() => sala?.emailNotificacao1 || '');
   const [emailNotificacao2, setEmailNotificacao2] = useState(() => sala?.emailNotificacao2 || '');
   const [salvando, setSalvando] = useState(false);
+
+  const selecionarCor = (novaCor) => {
+    setCor(novaCor);
+    setCorAlterada(true);
+  };
+
+  const corPreview = !corAlterada && ehEdicao && !corValidaInicial
+    ? estiloLab(sala).solid
+    : cor;
 
   const preencherEmailSugerido = (email) => {
     const e1 = emailNotificacao1.trim().toLowerCase();
@@ -38,7 +51,8 @@ export function ModalAdminSalas({ onClose, onCriarSala, onEditarSala, sala = nul
       nome: nome.trim(),
       capacidade: Number(capacidade),
       perfil,
-      cor,
+      // Preserva a cor institucional fixa (null) ao editar uma sala padrão sem trocar a cor
+      cor: (!corAlterada && ehEdicao && !corValidaInicial) ? null : cor,
       // Salas com perfil ETEC ou misto recebem os blocos de horário da ETEC
       compartilhadoEtec: perfil !== 'Fatec',
       emailNotificacao1: emailNotificacao1.trim() || null,
@@ -176,21 +190,21 @@ export function ModalAdminSalas({ onClose, onCriarSala, onEditarSala, sala = nul
                 <button
                   key={c}
                   type="button"
-                  className={`cor-swatch ${cor === c ? 'ativa' : ''}`}
+                  className={`cor-swatch ${corAlterada && cor === c ? 'ativa' : ''}`}
                   style={{ background: c }}
-                  onClick={() => setCor(c)}
+                  onClick={() => selecionarCor(c)}
                   aria-label={`Cor ${c}`}
                   title={c}
                 />
               ))}
             </div>
             <div className="cor-custom">
-              <input type="color" value={cor} onChange={(e) => setCor(e.target.value)} aria-label="Escolher outra cor" />
+              <input type="color" value={cor} onChange={(e) => selecionarCor(e.target.value)} aria-label="Escolher outra cor" />
               <span>ou escolha qualquer outra cor</span>
             </div>
             <div className="cor-preview">
-              <span className="mini-chip" style={{ borderColor: cor, color: cor }}>
-                <span className="chip-dot" style={{ background: cor }} />
+              <span className="mini-chip" style={{ borderColor: corPreview, color: corPreview }}>
+                <span className="chip-dot" style={{ background: corPreview }} />
                 {nome.trim() || (ehEdicao ? sala.nome : 'Nova sala')}
               </span>
             </div>

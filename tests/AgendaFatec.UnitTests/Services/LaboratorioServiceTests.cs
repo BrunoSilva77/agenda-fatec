@@ -265,4 +265,23 @@ public class LaboratorioServiceTests
         await act.Should().ThrowAsync<ArgumentException>()
             .WithMessage("*E-mail de notificação inválido*");
     }
+
+    [Fact]
+    public async Task CriarLaboratorio_QuandoNomeDuplicado_DeveLancarInvalidOperationException()
+    {
+        var context = TestDbContextFactory.CreateInMemoryDbContext(nameof(CriarLaboratorio_QuandoNomeDuplicado_DeveLancarInvalidOperationException));
+        var service = new LaboratorioService(context);
+
+        var dto = new CriarLaboratorioDto
+        {
+            Nome = "Laboratório 1",
+            Capacidade = 30,
+            Perfil = "Fatec",
+            SolicitanteId = _coordenadorId
+        };
+
+        var act = () => service.CriarAsync(dto);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Já existe uma sala*");
+    }
 }

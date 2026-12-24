@@ -136,10 +136,58 @@ export default function App() {
 
     // No modo "Todas as salas" os horários só são buscados ao abrir a reserva
     // (aí o usuário escolhe a sala e a grade daquela sala é carregada).
-    const slots = podeAgendar && labSelecionadoId != null
-      ? (await api.getDisponibilidade(labSelecionadoId, data)).slots
-      : null;
-    setDiaInfo({ data, slots, podeAgendar, motivo });
+    try {
+      const slots = podeAgendar && labSelecionadoId != null
+        ? (await api.getDisponibilidade(labSelecionadoId, data)).slots
+        : null;
+      setDiaInfo({ data, slots, podeAgendar, motivo });
+    } catch (erro) {
+      exibirNotificacao(erro.message || 'Não foi possível carregar os horários do laboratório.');
+    }
+  };
+
+  const obterProximaDataUtil = () => {
+    const d = new Date();
+    // Se já passou do início do último bloco da noite, sugere o próximo dia útil
+    if (d.getHours() >= 22) d.setDate(d.getDate() + 1);
+    while (d.getDay() === 0 || d.getDay() === 6) {
+      d.setDate(d.getDate() + 1);
+    }
+    return strData(d);
+  };
+
+  const handleSolicitarCarrinho = async (dataAlvo = null) => {
+    if (semSalas) {
+      exibirNotificacao('Nenhum laboratório cadastrado. A Coordenação pode cadastrar salas pelo botão "Nova Sala".');
+      return;
+    }
+    if (!usuarioAtivo) {
+      exibirNotificacao('A identificação do professor será fornecida pelo portal SIGA.');
+      return;
+    }
+
+    const data = dataAlvo || obterProximaDataUtil();
+    const hojeStr = strData(new Date());
+    const diaSemana = new Date(`${data}T12:00:00`).getDay();
+    if (data < hojeStr || diaSemana === 0 || diaSemana === 6 || !dentroDoPrazo(data, usuarioAtivo)) {
+      exibirNotificacao('Escolha um dia útil dentro do prazo institucional para solicitar o carrinho.');
+      return;
+    }
+
+    try {
+      const slots = labSelecionadoId != null
+        ? (await api.getDisponibilidade(labSelecionadoId, data)).slots
+        : null;
+
+      setDiaInfo(null);
+      setDiaParaReserva({
+        data,
+        slots,
+        initialEquipamentos: ['carrinho-notebooks']
+      });
+    } catch (erro) {
+      exibirNotificacao(erro.message || 'Não foi possível carregar os horários para solicitar o carrinho.');
+    }
   };
 
   const abrirNovaSala = () => {
@@ -276,6 +324,7 @@ export default function App() {
                 onAdicionarSala={usuarioAtivo?.perfil === 2 ? abrirNovaSala : undefined}
                 onEditarSala={usuarioAtivo?.perfil === 2 ? abrirEditarSala : undefined}
                 onExcluirSala={usuarioAtivo?.perfil === 2 ? handleExcluirSala : undefined}
+                onSolicitarCarrinho={usuarioAtivo ? () => handleSolicitarCarrinho() : undefined}
               />
             )}
 
@@ -338,6 +387,7 @@ export default function App() {
       {/* Modal de cadastro/edição de sala (acesso restrito à Coordenação/admin — identidade do SIGA) */}
       {adminSalaAberto && (
         <ModalAdminSalas
+          key={salaEmEdicao?.id ?? 'nova-sala'}
           usuario={usuarioAtivo}
           sala={salaEmEdicao}
           emailsSugeridos={emailsSugeridos}
@@ -368,6 +418,7 @@ export default function App() {
           motivo={diaInfo.motivo}
           onClose={() => setDiaInfo(null)}
           onAgendar={() => setDiaParaReserva({ data: diaInfo.data, slots: diaInfo.slots })}
+          onSolicitarCarrinho={() => handleSolicitarCarrinho(diaInfo.data)}
         />
       )}
 
@@ -377,6 +428,7 @@ export default function App() {
           data={diaParaReserva.data}
           slots={diaParaReserva.slots || []}
           initialSlotId={diaParaReserva.initialSlotId}
+          initialEquipamentos={diaParaReserva.initialEquipamentos}
           labId={labSelecionadoId}
           labs={laboratorios}
           labNome={laboratorios.find(l => l.id === labSelecionadoId)?.nome || `Laboratório ${labSelecionadoId}`}

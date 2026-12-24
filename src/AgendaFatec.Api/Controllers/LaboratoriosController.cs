@@ -33,8 +33,10 @@ public class LaboratoriosController : ControllerBase
     [ProducesResponseType(typeof(LaboratorioDto), StatusCodes.Status201Created)]
     public async Task<IActionResult> Criar([FromBody] CriarLaboratorioDto dto)
     {
-        try { var laboratorio = await _laboratorioService.CriarAsync(dto); return CreatedAtAction(nameof(ObterPorId), new { id = laboratorio.Id }, laboratorio); }
+        var ipOrigem = HttpContext.Connection.RemoteIpAddress?.ToString();
+        try { var laboratorio = await _laboratorioService.CriarAsync(dto, ipOrigem); return CreatedAtAction(nameof(ObterPorId), new { id = laboratorio.Id }, laboratorio); }
         catch (ArgumentException ex) { return BadRequest(new { mensagem = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { mensagem = ex.Message }); }
         catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { mensagem = ex.Message }); }
     }
 

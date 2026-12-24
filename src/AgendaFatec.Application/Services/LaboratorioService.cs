@@ -31,7 +31,7 @@ public class LaboratorioService : ILaboratorioService
         return lab == null ? null : MapearParaDto(lab);
     }
 
-    public async Task<LaboratorioDto> CriarAsync(CriarLaboratorioDto dto)
+    public async Task<LaboratorioDto> CriarAsync(CriarLaboratorioDto dto, string? ipOrigem = null)
     {
         // Autorização: somente Coordenador/Administrador (identidade vinda do SIGA) pode cadastrar salas
         var solicitante = await _context.Usuarios.FindAsync(dto.SolicitanteId);
@@ -42,6 +42,12 @@ public class LaboratorioService : ILaboratorioService
         if (string.IsNullOrWhiteSpace(nome)) throw new ArgumentException("Informe o nome do laboratório.");
         if (nome.Length > 100) throw new ArgumentException("O nome do laboratório deve ter no máximo 100 caracteres.");
         if (dto.Capacidade < 1) throw new ArgumentException("A capacidade deve ser maior que zero.");
+
+        var duplicado = await _context.Laboratorios
+            .AsNoTracking()
+            .AnyAsync(l => l.Nome.ToLower() == nome.ToLower());
+        if (duplicado)
+            throw new InvalidOperationException($"Já existe uma sala cadastrada com o nome \"{nome}\".");
 
         var perfilNormalizado = NormalizarPerfil(dto.Perfil, dto.CompartilhadoEtec);
         var (email1, email2) = EmailNotificacaoHelper.NormalizarParEmails(dto.EmailNotificacao1, dto.EmailNotificacao2);
@@ -60,6 +66,19 @@ public class LaboratorioService : ILaboratorioService
 
         _context.Laboratorios.Add(laboratorio);
         await EmailNotificacaoHelper.RegistrarHistoricoAsync(_context, email1, email2);
+        await _context.SaveChangesAsync();
+
+        await _context.AuditoriasLgpd.AddAsync(new AgendaFatec.Domain.Entities.AuditoriaLgpd
+        {
+            UsuarioId = solicitante.Id,
+            UsuarioEmail = solicitante.Email,
+            Acao = "CADASTRO_LABORATORIO",
+            EntidadeAfetada = "Laboratorio",
+            RegistroId = laboratorio.Id.ToString(),
+            Detalhes = $"Sala \"{laboratorio.Nome}\" (id {laboratorio.Id}) cadastrada pela Coordenação (capacidade {laboratorio.Capacidade}, perfil {laboratorio.Perfil}).",
+            IpOrigem = ipOrigem,
+            DataHoraUtc = DateTime.UtcNow
+        });
         await _context.SaveChangesAsync();
 
         return MapearParaDto(laboratorio);

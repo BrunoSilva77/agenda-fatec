@@ -1,12 +1,12 @@
 import React from 'react';
-import { X, CalendarDays, PlusCircle, Clock, Info } from 'lucide-react';
+import { X, CalendarDays, PlusCircle, Clock, Info, Laptop } from 'lucide-react';
 import { estiloLab } from './labCores';
 
 // Popup do dia: lista os agendamentos da sala na data selecionada e oferece
 // o botão para agendar naquele mesmo dia (quando a data for agendável).
 const formatarHora = (iso) => (iso || '').slice(11, 16);
 
-export function ModalDia({ data, lab, labNome, laboratorios = [], mostrarTodasSalas = false, reservasDoDia, podeAgendar, motivo, onClose, onAgendar }) {
+export function ModalDia({ data, lab, labNome, laboratorios = [], mostrarTodasSalas = false, reservasDoDia, podeAgendar, motivo, onClose, onAgendar, onSolicitarCarrinho }) {
   const dt = new Date(`${data}T12:00:00`);
   const dataExtenso = dt.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' });
   const cor = estiloLab(lab || {});
@@ -125,10 +125,16 @@ export function ModalDia({ data, lab, labNome, laboratorios = [], mostrarTodasSa
           )}
 
           {/* Ações */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px', flexWrap: 'wrap' }}>
             <button type="button" className="btn-outline" onClick={onClose}>
               Fechar
             </button>
+            {podeAgendar && onSolicitarCarrinho && (
+              <button type="button" className="btn-outline" onClick={onSolicitarCarrinho}>
+                <Laptop size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                Solicitar carrinho
+              </button>
+            )}
             {podeAgendar && (
               <button type="button" className="btn-cps" onClick={onAgendar}>
                 <PlusCircle size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
