@@ -11,7 +11,8 @@ public enum StatusReserva
     Confirmada = 1,
 
     /// <summary>
-    /// Reserva identificada em situação de atrito/conflito aguardando deliberação da coordenação.
+    /// Legado: mantido apenas por compatibilidade com registros antigos no banco.
+    /// Novos conflitos de horário são sempre recusados na criação.
     /// </summary>
     EmConflito = 2,
 

@@ -370,57 +370,6 @@ public class ReservaService : IReservaService
         return datas.Count > 0 ? datas : new[] { dataInicio };
     }
 
-    public async Task<ReservaDto> ResolverConflitoAsync(Guid reservaId, ResolverConflitoDto dto, string? ipOrigem = null)
-    {
-        var coordenador = await _context.Usuarios.FindAsync(dto.CoordenadorId)
-            ?? throw new KeyNotFoundException("Coordenador não identificado.");
-
-        if (coordenador.Perfil != PerfilUsuario.Coordenador)
-            throw new UnauthorizedAccessException("Apenas usuários com perfil de Coordenador possuem autorização para arbitrar conflitos de reservas.");
-
-        if (string.IsNullOrWhiteSpace(dto.Justificativa))
-            throw new InvalidOperationException("A justificativa institucional é obrigatória para resolução de conflitos.");
-
-        var reserva = await _context.Reservas
-            .Include(r => r.Laboratorio)
-            .Include(r => r.Usuario)
-            .Include(r => r.ReservasEquipamentos).ThenInclude(re => re.Equipamento)
-            .FirstOrDefaultAsync(r => r.Id == reservaId)
-            ?? throw new KeyNotFoundException($"Reserva {reservaId} não encontrada.");
-
-        var usuarioAnterior = reserva.Usuario.Email;
-
-        if (dto.NovoUsuarioId.HasValue && dto.NovoUsuarioId.Value != reserva.UsuarioId)
-        {
-            var novoUsuario = await _context.Usuarios.FindAsync(dto.NovoUsuarioId.Value)
-                ?? throw new KeyNotFoundException("Novo usuário designado não encontrado.");
-            reserva.UsuarioId = novoUsuario.Id;
-        }
-
-        reserva.Status = dto.NovoStatus;
-        reserva.Justificativa = dto.Justificativa;
-        reserva.ResolvidoPorCoordenadorId = coordenador.Id;
-        reserva.AtualizadoEm = DateTime.UtcNow;
-        reserva.RowVersion = Guid.NewGuid();
-
-        // Trilha de Auditoria LGPD para deliberação da Coordenação
-        await _context.AuditoriasLgpd.AddAsync(new AuditoriaLgpd
-        {
-            UsuarioId = coordenador.Id,
-            UsuarioEmail = coordenador.Email,
-            Acao = "RESOLUCAO_CONFLITO_COORDENADOR",
-            EntidadeAfetada = "Reserva",
-            RegistroId = reserva.Id.ToString(),
-            Detalhes = $"Coord. {coordenador.Nome} alterou titularidade/status da reserva. Titular anterior: {usuarioAnterior}. Novo Status: {dto.NovoStatus}. Justificativa: {dto.Justificativa}",
-            IpOrigem = ipOrigem,
-            DataHoraUtc = DateTime.UtcNow
-        });
-
-        await _context.SaveChangesAsync();
-
-        return MapearParaDto(reserva);
-    }
-
     public async Task CancelarReservaAsync(Guid reservaId, Guid solicitanteId, string? justificativa = null, string? ipOrigem = null)
     {
         var solicitante = await _context.Usuarios.FindAsync(solicitanteId)

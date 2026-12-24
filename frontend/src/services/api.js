@@ -148,16 +148,6 @@ let auditoriasMock = [
     detalhes: 'Reserva pontual criada para Lab 1 (Estruturas de Dados).',
     ipOrigem: '189.19.45.12',
     dataHoraUtc: new Date(Date.now() - 3600000).toISOString()
-  },
-  {
-    id: 2,
-    usuarioEmail: 'marcelo.oliveira@fatec.sp.gov.br',
-    acao: 'RESOLUCAO_CONFLITO_COORDENADOR',
-    entidadeAfetada: 'Reserva',
-    registroId: 'a1b2c3d4-0003-0000-0000-000000000003',
-    detalhes: 'Coordenação identificou atrito e marcou para deliberação institucional.',
-    ipOrigem: '189.19.45.2',
-    dataHoraUtc: new Date().toISOString()
   }
 ];
 

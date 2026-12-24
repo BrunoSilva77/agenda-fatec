@@ -542,7 +542,6 @@ nav.main-nav a.active:hover {
 }
 .cal-dot-livre { background: #16a34a; }
 .cal-dot-ocupado { background: #c62828; }
-.cal-dot-conflito { background: #8b1a1a; }
 .cal-dot-hoje {
   background: #fff;
   border: 2px solid var(--lab-solid, #cc3b3b);
