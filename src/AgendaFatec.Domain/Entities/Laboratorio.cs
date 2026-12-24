@@ -45,6 +45,16 @@ public class Laboratorio
     public bool Ativo { get; set; } = true;
 
     /// <summary>
+    /// Primeiro e-mail opcional de notificação vinculado ao laboratório (ex: técnico responsável).
+    /// </summary>
+    public string? EmailNotificacao1 { get; set; }
+
+    /// <summary>
+    /// Segundo e-mail opcional de notificação vinculado ao laboratório.
+    /// </summary>
+    public string? EmailNotificacao2 { get; set; }
+
+    /// <summary>
     /// Slots de horários cadastrados para este laboratório (quando possuir grade específica, como ETEC).
     /// </summary>
     public virtual ICollection<SlotHorario> SlotsHorario { get; set; } = new List<SlotHorario>();

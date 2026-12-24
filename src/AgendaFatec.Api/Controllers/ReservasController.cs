@@ -98,38 +98,6 @@ public class ReservasController : ControllerBase
     }
 
     /// <summary>
-    /// Resolução de conflito ou alteração de titularidade deliberada pela Coordenação.
-    /// Registra auditoria LGPD e justificativa institucional obrigatória.
-    /// </summary>
-    [HttpPost("{id:guid}/resolver-conflito")]
-    [ProducesResponseType(typeof(ReservaDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> ResolverConflito(Guid id, [FromBody] ResolverConflitoDto dto)
-    {
-        var ipOrigem = HttpContext.Connection.RemoteIpAddress?.ToString();
-
-        try
-        {
-            var reservaAtualizada = await _reservaService.ResolverConflitoAsync(id, dto, ipOrigem);
-            return Ok(reservaAtualizada);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { Mensagem = ex.Message });
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { Mensagem = ex.Message });
-        }
-        catch (KeyNotFoundException ex)
-        {
-            return NotFound(new { Mensagem = ex.Message });
-        }
-    }
-
-    /// <summary>
     /// Cancela uma reserva existente (solicitado pelo docente titular ou por Coordenador).
     /// </summary>
     [HttpDelete("{id:guid}")]

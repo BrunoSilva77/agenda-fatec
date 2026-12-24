@@ -1,4 +1,5 @@
 using AgendaFatec.Application.DTOs;
+using AgendaFatec.Application.Helpers;
 using AgendaFatec.Application.Interfaces;
 using AgendaFatec.Domain.Entities;
 using AgendaFatec.Domain.Enums;
@@ -10,10 +11,12 @@ namespace AgendaFatec.Application.Services;
 public class AdminService : IAdminService
 {
     private readonly AgendaFatecDbContext _context;
+    private readonly IEmailService? _emailService;
 
-    public AdminService(AgendaFatecDbContext context)
+    public AdminService(AgendaFatecDbContext context, IEmailService? emailService = null)
     {
         _context = context;
+        _emailService = emailService;
     }
 
     public async Task<IEnumerable<UsuarioDto>> ListarUsuariosAsync()
@@ -166,7 +169,43 @@ public class AdminService : IAdminService
 
         await _context.SaveChangesAsync();
         solicitacao.Usuario = usuario;
+
+        await NotificarAdminsSolicitacaoPendenteAsync(usuario, solicitacao);
+
         return MapearSolicitacao(solicitacao);
+    }
+
+    private async Task NotificarAdminsSolicitacaoPendenteAsync(Usuario solicitante, SolicitacaoPermissao solicitacao)
+    {
+        if (_emailService == null)
+            return;
+
+        try
+        {
+            var emailsAdmins = await _context.Usuarios
+                .AsNoTracking()
+                .Where(u => u.Ativo && u.Perfil == PerfilUsuario.Coordenador && !string.IsNullOrWhiteSpace(u.Email))
+                .Select(u => u.Email)
+                .ToListAsync();
+
+            if (emailsAdmins.Count == 0)
+                return;
+
+            var assunto = $"[Agenda FATEC] Reserva pendente — Solicitação de permissão ({solicitante.Nome})";
+            var dataLocal = solicitacao.CriadaEm.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+            var corpoTexto =
+                "Há uma nova solicitação de permissão pendente no sistema de agendamento de laboratórios.\n\n" +
+                $"Solicitante: {solicitante.Nome} ({solicitante.Email})\n" +
+                $"Data/hora da solicitação: {dataLocal}\n" +
+                $"Justificativa: {solicitacao.Justificativa}\n\n" +
+                "Acesse o Painel do Coordenador para aprovar ou recusar esta solicitação.";
+
+            await _emailService.EnviarAsync(emailsAdmins, assunto, corpoTexto);
+        }
+        catch
+        {
+            // Não impede o retorno da solicitação já persistida no banco.
+        }
     }
 
     public async Task<SolicitacaoPermissaoDto> ResolverSolicitacaoAsync(Guid id, ResolverSolicitacaoPermissaoDto dto, string? ipOrigem = null)
@@ -203,6 +242,11 @@ public class AdminService : IAdminService
 
         await _context.SaveChangesAsync();
         return MapearSolicitacao(solicitacao);
+    }
+
+    public async Task<IEnumerable<string>> ListarEmailsNotificacaoAsync()
+    {
+        return await EmailNotificacaoHelper.ListarSugestoesAsync(_context);
     }
 
     private async Task<Usuario> ObterAdministradorAsync(Guid solicitanteId)

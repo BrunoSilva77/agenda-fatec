@@ -1,6 +1,8 @@
 import React from 'react';
 import { MapPin, Clock, Phone, Mail } from 'lucide-react';
 
+const ANO_ATUAL = new Date().getFullYear();
+
 export function FooterFatec() {
   return (
     <footer className="footer">
@@ -34,7 +36,7 @@ export function FooterFatec() {
         </div>
       </div>
       <div className="footer-bottom">
-        &copy; {new Date().getFullYear()} Fatec Araçatuba - Agenda de Laboratórios. Todos os direitos reservados.
+        &copy; {ANO_ATUAL} Fatec Araçatuba - Agenda de Laboratórios. Todos os direitos reservados.
       </div>
     </footer>
   );

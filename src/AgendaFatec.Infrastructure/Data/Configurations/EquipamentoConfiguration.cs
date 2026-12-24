@@ -33,6 +33,14 @@ public class EquipamentoConfiguration : IEntityTypeConfiguration<Equipamento>
         builder.Property(e => e.CriadoEm)
             .IsRequired();
 
+        builder.Property(e => e.EmailNotificacao1)
+            .HasMaxLength(150)
+            .IsRequired(false);
+
+        builder.Property(e => e.EmailNotificacao2)
+            .HasMaxLength(150)
+            .IsRequired(false);
+
         builder.HasIndex(e => e.Nome);
 
         // Seed com os mesmos códigos usados pelo catálogo do frontend

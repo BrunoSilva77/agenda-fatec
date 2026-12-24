@@ -1,16 +1,24 @@
 // Cliente HTTP com suporte a API real ASP.NET Core e fallback offline
 import { dentroDoPrazo, dataLimite, strData, datasRecorrencia, LIMITE_DIAS_AGENDAMENTO, LIMITE_RESERVAS_FUTURAS_PADRAO } from '../utils/regrasAgendamento';
-import { listarEquipamentos, adicionarEquipamento, removerEquipamento } from '../utils/equipamentos';
+import {
+  listarEquipamentos,
+  adicionarEquipamento,
+  atualizarEquipamentoLocal,
+  removerEquipamento,
+  listarEmailsHistoricoLocal,
+  registrarEmailsHistoricoLocal,
+  normalizarParEmails
+} from '../utils/equipamentos';
 import { USUARIOS_TESTE } from '../utils/usuariosTeste';
 
 const API_BASE_URL = 'http://localhost:5000/api';
 
 // Dados simulados sincronizados com o banco e seeds do EF Core
 let laboratoriosMock = [
-  { id: 1, nome: 'Laboratório 1', perfil: 'Fatec/ETEC', cor: null, compartilhadoEtec: true, capacidade: 30, ativo: true },
-  { id: 2, nome: 'Laboratório 2', perfil: 'Fatec/ETEC', cor: null, compartilhadoEtec: true, capacidade: 30, ativo: true },
-  { id: 9, nome: 'Laboratório 9', perfil: 'Fatec', cor: null, compartilhadoEtec: false, capacidade: 35, ativo: true },
-  { id: 10, nome: 'Laboratório 10', perfil: 'Fatec', cor: null, compartilhadoEtec: false, capacidade: 35, ativo: true },
+  { id: 1, nome: 'Laboratório 1', perfil: 'Fatec/ETEC', cor: null, compartilhadoEtec: true, capacidade: 30, ativo: true, emailNotificacao1: null, emailNotificacao2: null },
+  { id: 2, nome: 'Laboratório 2', perfil: 'Fatec/ETEC', cor: null, compartilhadoEtec: true, capacidade: 30, ativo: true, emailNotificacao1: null, emailNotificacao2: null },
+  { id: 9, nome: 'Laboratório 9', perfil: 'Fatec', cor: null, compartilhadoEtec: false, capacidade: 35, ativo: true, emailNotificacao1: null, emailNotificacao2: null },
+  { id: 10, nome: 'Laboratório 10', perfil: 'Fatec', cor: null, compartilhadoEtec: false, capacidade: 35, ativo: true, emailNotificacao1: null, emailNotificacao2: null },
 ];
 
 let slotsPadraoFatec = [
@@ -148,16 +156,6 @@ let auditoriasMock = [
     detalhes: 'Reserva pontual criada para Lab 1 (Estruturas de Dados).',
     ipOrigem: '189.19.45.12',
     dataHoraUtc: new Date(Date.now() - 3600000).toISOString()
-  },
-  {
-    id: 2,
-    usuarioEmail: 'marcelo.oliveira@fatec.sp.gov.br',
-    acao: 'RESOLUCAO_CONFLITO_COORDENADOR',
-    entidadeAfetada: 'Reserva',
-    registroId: 'a1b2c3d4-0003-0000-0000-000000000003',
-    detalhes: 'Coordenação identificou atrito e marcou para deliberação institucional.',
-    ipOrigem: '189.19.45.2',
-    dataHoraUtc: new Date().toISOString()
   }
 ];
 
@@ -339,6 +337,33 @@ export const api = {
     return solicitacao;
   },
 
+  async getEmailsNotificacao() {
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/emails-notificacao`, { signal: AbortSignal.timeout(1500) });
+      if (res.ok) {
+        const lista = await res.json();
+        if (Array.isArray(lista)) {
+          registrarEmailsHistoricoLocal(...lista);
+          return lista;
+        }
+      }
+    } catch { /* API offline → usa histórico local */ }
+
+    const vistos = new Set();
+    const resultado = [];
+    const incluir = (email) => {
+      const limpo = String(email || '').trim().toLowerCase();
+      if (limpo && !vistos.has(limpo)) {
+        vistos.add(limpo);
+        resultado.push(limpo);
+      }
+    };
+    listarEmailsHistoricoLocal().forEach(incluir);
+    laboratoriosMock.forEach(l => { incluir(l.emailNotificacao1); incluir(l.emailNotificacao2); });
+    listarEquipamentos().forEach(e => { incluir(e.emailNotificacao1); incluir(e.emailNotificacao2); });
+    return resultado;
+  },
+
   // Lista todos os laboratórios
   async getLaboratorios() {
     try {
@@ -354,15 +379,83 @@ export const api = {
   async criarLaboratorio(dados) {
     try {
       const res = await fetch(`${API_BASE_URL}/laboratorios`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados), signal: AbortSignal.timeout(1500) });
-      if (res.ok) return await res.json();
+      if (res.ok) {
+        const criado = await res.json();
+        registrarEmailsHistoricoLocal(criado.emailNotificacao1, criado.emailNotificacao2);
+        return criado;
+      }
       const erro = await res.json().catch(() => ({}));
       throw new Error(erro.mensagem || 'Não foi possível cadastrar o laboratório.');
     } catch (erro) {
       if (erro.name !== 'TimeoutError' && erro.name !== 'AbortError' && erro.message !== 'Failed to fetch') throw erro;
     }
-    const novo = { id: Math.max(0, ...laboratoriosMock.map(l => l.id)) + 1, nome: dados.nome.trim(), capacidade: Number(dados.capacidade), perfil: dados.perfil || (dados.compartilhadoEtec ? 'Fatec/ETEC' : 'Fatec'), cor: dados.cor || null, compartilhadoEtec: Boolean(dados.compartilhadoEtec), ativo: true };
+    const emails = normalizarParEmails(dados.emailNotificacao1, dados.emailNotificacao2);
+    const perfil = dados.perfil || (dados.compartilhadoEtec ? 'Fatec/ETEC' : 'Fatec');
+    const novo = {
+      id: Math.max(0, ...laboratoriosMock.map(l => l.id)) + 1,
+      nome: dados.nome.trim(),
+      capacidade: Number(dados.capacidade),
+      perfil,
+      cor: dados.cor || null,
+      compartilhadoEtec: perfil !== 'Fatec',
+      ativo: true,
+      emailNotificacao1: emails.emailNotificacao1,
+      emailNotificacao2: emails.emailNotificacao2
+    };
     laboratoriosMock.push(novo);
+    registrarEmailsHistoricoLocal(emails.emailNotificacao1, emails.emailNotificacao2);
     return novo;
+  },
+
+  async atualizarLaboratorio(laboratorioId, dados) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/laboratorios/${laboratorioId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(dados),
+        signal: AbortSignal.timeout(2000)
+      });
+      if (res.ok) {
+        const atualizado = await res.json();
+        registrarEmailsHistoricoLocal(atualizado.emailNotificacao1, atualizado.emailNotificacao2);
+        return atualizado;
+      }
+      const erro = await res.json().catch(() => ({}));
+      const e = new Error(erro.mensagem || 'Não foi possível atualizar a sala.');
+      e.regra = true;
+      throw e;
+    } catch (erro) {
+      if (erro.regra) throw erro;
+      if (!this._ehFalhaDeRede(erro)) throw erro;
+    }
+
+    const solicitante = usuariosMock.find(u => u.id === dados.solicitanteId);
+    if (!solicitante || solicitante.perfil !== 2)
+      throw new Error('Apenas usuários com perfil de Coordenador/Administrador podem editar salas.');
+
+    const lab = laboratoriosMock.find(l => l.id === laboratorioId);
+    if (!lab) throw new Error(`Laboratório ${laboratorioId} não encontrado.`);
+
+    const nome = String(dados.nome || '').trim();
+    if (!nome) throw new Error('Informe o nome do laboratório.');
+    if (laboratoriosMock.some(l => l.id !== laboratorioId && l.nome.toLowerCase() === nome.toLowerCase()))
+      throw new Error(`Já existe outra sala cadastrada com o nome "${nome}".`);
+
+    const emails = normalizarParEmails(dados.emailNotificacao1, dados.emailNotificacao2);
+    const perfil = dados.perfil || (dados.compartilhadoEtec ? 'Fatec/ETEC' : 'Fatec');
+    lab.nome = nome;
+    lab.capacidade = Number(dados.capacidade);
+    lab.perfil = perfil;
+    lab.compartilhadoEtec = perfil !== 'Fatec';
+    lab.cor = dados.cor || null;
+    lab.emailNotificacao1 = emails.emailNotificacao1;
+    lab.emailNotificacao2 = emails.emailNotificacao2;
+
+    reservasMock.forEach(r => {
+      if (r.laboratorioId === laboratorioId) r.laboratorioNome = lab.nome;
+    });
+    registrarEmailsHistoricoLocal(emails.emailNotificacao1, emails.emailNotificacao2);
+    return { ...lab };
   },
 
   // Excluir sala (DELETE na API; restrito à Coordenação). Sem API, remove do mock.
@@ -458,7 +551,9 @@ export const api = {
             id: e.id,
             nome: e.nome,
             detalhe: e.detalhe || '',
-            exclusivo: Boolean(e.exclusivo)
+            exclusivo: Boolean(e.exclusivo),
+            emailNotificacao1: e.emailNotificacao1 || '',
+            emailNotificacao2: e.emailNotificacao2 || ''
           }));
         }
       }
@@ -475,7 +570,11 @@ export const api = {
         body: JSON.stringify(dados),
         signal: AbortSignal.timeout(1500)
       });
-      if (res.ok) return await res.json();
+      if (res.ok) {
+        const criado = await res.json();
+        registrarEmailsHistoricoLocal(criado.emailNotificacao1, criado.emailNotificacao2);
+        return criado;
+      }
       const erro = await res.json().catch(() => ({}));
       if (erro.mensagem) { const e = new Error(erro.mensagem); e.regra = true; throw e; }
       throw new Error(`Falha ao cadastrar equipamento (HTTP ${res.status}).`);
@@ -486,12 +585,41 @@ export const api = {
     }
 
     // Modo simulado: mesma regra do backend — só a Coordenação cadastra
-    const solicitante = USUARIOS_TESTE.find(u => u.id === dados.solicitanteId);
+    const solicitante = usuariosMock.find(u => u.id === dados.solicitanteId);
     if (!solicitante || solicitante.perfil !== 2) {
       throw new Error('Apenas usuários com perfil de Coordenador/Administrador podem cadastrar equipamentos.');
     }
     const lista = adicionarEquipamento(dados);
     return lista[lista.length - 1];
+  },
+
+  // Atualiza item do catálogo — restrito à Coordenação.
+  async atualizarEquipamento(id, dados) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/equipamentos/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(dados),
+        signal: AbortSignal.timeout(2000)
+      });
+      if (res.ok) {
+        const atualizado = await res.json();
+        registrarEmailsHistoricoLocal(atualizado.emailNotificacao1, atualizado.emailNotificacao2);
+        return atualizado;
+      }
+      const erro = await res.json().catch(() => ({}));
+      if (erro.mensagem) { const e = new Error(erro.mensagem); e.regra = true; throw e; }
+      throw new Error(`Falha ao atualizar equipamento (HTTP ${res.status}).`);
+    } catch (e) {
+      if (e.regra) throw e;
+      if (!this._ehFalhaDeRede(e)) throw e;
+    }
+
+    const solicitante = usuariosMock.find(u => u.id === dados.solicitanteId);
+    if (!solicitante || solicitante.perfil !== 2) {
+      throw new Error('Apenas usuários com perfil de Coordenador/Administrador podem editar equipamentos.');
+    }
+    return atualizarEquipamentoLocal(id, dados);
   },
 
   // Remove item do catálogo — restrito à Coordenação.
@@ -512,7 +640,7 @@ export const api = {
     }
 
     // Modo simulado: mesma regra do backend — só a Coordenação remove
-    const solicitante = USUARIOS_TESTE.find(u => u.id === solicitanteId);
+    const solicitante = usuariosMock.find(u => u.id === solicitanteId);
     if (!solicitante || solicitante.perfil !== 2) {
       throw new Error('Apenas usuários com perfil de Coordenador/Administrador podem remover equipamentos.');
     }

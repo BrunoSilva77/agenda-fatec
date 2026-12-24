@@ -60,17 +60,6 @@ public class ReservaDto
 }
 
 /// <summary>
-/// Parâmetros para um Coordenador arbitrar ou resolver um conflito de horários.
-/// </summary>
-public class ResolverConflitoDto
-{
-    public Guid CoordenadorId { get; set; }
-    public Guid? NovoUsuarioId { get; set; }
-    public StatusReserva NovoStatus { get; set; } = StatusReserva.Confirmada;
-    public string Justificativa { get; set; } = string.Empty;
-}
-
-/// <summary>
 /// Consulta de disponibilidade de laboratório em uma data específica.
 /// </summary>
 public class DisponibilidadeLaboratorioDto

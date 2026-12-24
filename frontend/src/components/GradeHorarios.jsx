@@ -11,6 +11,7 @@ export function GradeHorarios({
   usuarioAtivo
 }) {
   const [turnoFiltro, setTurnoFiltro] = useState('todos');
+  const [hojeIso] = useState(() => new Date().toISOString().split('T')[0]);
 
   if (!disponibilidade) {
     return <div className="grade-horarios loading">Carregando grade de horários...</div>;
@@ -42,7 +43,7 @@ export function GradeHorarios({
             className="calendar-input"
             value={dataSelecionada}
             onChange={(e) => onMudarData(e.target.value)}
-            min={new Date().toISOString().split('T')[0]}
+            min={hojeIso}
           />
         </div>
 

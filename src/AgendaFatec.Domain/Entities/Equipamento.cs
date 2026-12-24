@@ -40,6 +40,16 @@ public class Equipamento
     /// </summary>
     public DateTime CriadoEm { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Primeiro e-mail opcional de notificação quando este equipamento é solicitado (ex: técnico).
+    /// </summary>
+    public string? EmailNotificacao1 { get; set; }
+
+    /// <summary>
+    /// Segundo e-mail opcional de notificação quando este equipamento é solicitado.
+    /// </summary>
+    public string? EmailNotificacao2 { get; set; }
+
     // Propriedades de Navegação
     public virtual ICollection<ReservaEquipamento> ReservasEquipamentos { get; set; } = new List<ReservaEquipamento>();
 }

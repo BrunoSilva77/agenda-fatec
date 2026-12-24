@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Trash2, Info } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Info, Laptop } from 'lucide-react';
 import { estiloLab } from './labCores';
 import { LIMITE_DIAS_AGENDAMENTO, dataLimiteStr, ehAdmin, strData } from '../utils/regrasAgendamento';
 import '../styles/calendario.css';
@@ -97,9 +97,11 @@ export function Calendario({
   diaSelecionado = null,
   onSelecionarLab,
   onAdicionarSala,
+  onEditarSala,
   onExcluirSala,
+  onSolicitarCarrinho,
 }) {
-  const hoje = inicioDoDia(new Date());
+  const [hoje] = useState(() => inicioDoDia(new Date()));
   const hojeStr = strData(hoje);
   const limiteStr = dataLimiteStr(usuario);
   const admin = ehAdmin(usuario);
@@ -394,6 +396,26 @@ export function Calendario({
             <ChevronRight size={18} />
           </button>
         </div>
+
+        {onSolicitarCarrinho && (
+          <button
+            type="button"
+            className="btn-cps"
+            onClick={onSolicitarCarrinho}
+            title="Agendar aula com solicitação do Carrinho de notebooks"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '7px 13px',
+              fontSize: '0.8rem',
+              whiteSpace: 'nowrap',
+              marginLeft: 'auto'
+            }}
+          >
+            <Laptop size={15} /> Solicitar Carrinho
+          </button>
+        )}
       </div>
 
       <div className="gc-layout">
@@ -481,6 +503,17 @@ export function Calendario({
                       <i className="gc-fchip-dot" />
                       <span>{l.nome}</span>
                     </button>
+                    {onEditarSala && (
+                      <button
+                        type="button"
+                        className="gc-fdel"
+                        onClick={() => onEditarSala(l)}
+                        title={`Editar ${l.nome} (somente Coordenador)`}
+                        aria-label={`Editar ${l.nome}`}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                    )}
                     {onExcluirSala && (
                       <button
                         type="button"

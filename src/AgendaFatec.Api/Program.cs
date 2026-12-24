@@ -1,4 +1,5 @@
 using AgendaFatec.Application.Interfaces;
+using AgendaFatec.Application.Options;
 using AgendaFatec.Application.Services;
 using AgendaFatec.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,11 @@ builder.Services.AddDbContext<AgendaFatecDbContext>(options =>
 
     options.UseMySql(connectionString, serverVersion);
 });
+
+// Configuração de notificações por e-mail (SMTP)
+var emailSettings = builder.Configuration.GetSection(EmailSettings.Secao).Get<EmailSettings>() ?? new EmailSettings();
+builder.Services.AddSingleton(emailSettings);
+builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 
 // Injeção de Dependência dos Serviços de Aplicação
 builder.Services.AddScoped<IReservaService, ReservaService>();
@@ -82,6 +88,20 @@ using (var scope = app.Services.CreateScope())
                 PRIMARY KEY (`Id`),
                 KEY `IX_SolicitacoesPermissao_UsuarioId` (`UsuarioId`)
             ) CHARACTER SET=utf8mb4;");
+
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS `HistoricoEmailsNotificacao` (
+                `Id` int NOT NULL AUTO_INCREMENT,
+                `Email` varchar(150) NOT NULL,
+                `UltimoUsoEm` datetime(6) NOT NULL,
+                PRIMARY KEY (`Id`),
+                UNIQUE KEY `IX_HistoricoEmailsNotificacao_Email` (`Email`)
+            ) CHARACTER SET=utf8mb4;");
+
+        GarantirColunaMySql(db, "Laboratorios", "EmailNotificacao1", "varchar(150) NULL");
+        GarantirColunaMySql(db, "Laboratorios", "EmailNotificacao2", "varchar(150) NULL");
+        GarantirColunaMySql(db, "Equipamentos", "EmailNotificacao1", "varchar(150) NULL");
+        GarantirColunaMySql(db, "Equipamentos", "EmailNotificacao2", "varchar(150) NULL");
     }
 }
 
@@ -96,3 +116,41 @@ app.UseCors("FatecPortalPolicy");
 app.MapControllers();
 
 app.Run();
+
+static void GarantirColunaMySql(AgendaFatecDbContext db, string tabela, string coluna, string definicao)
+{
+    var conn = db.Database.GetDbConnection();
+    var abriuAqui = conn.State != System.Data.ConnectionState.Open;
+    if (abriuAqui) conn.Open();
+    try
+    {
+        using var check = conn.CreateCommand();
+        check.CommandText = @"
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = @tabela
+              AND COLUMN_NAME = @coluna;";
+
+        var pTabela = check.CreateParameter();
+        pTabela.ParameterName = "@tabela";
+        pTabela.Value = tabela;
+        check.Parameters.Add(pTabela);
+
+        var pColuna = check.CreateParameter();
+        pColuna.ParameterName = "@coluna";
+        pColuna.Value = coluna;
+        check.Parameters.Add(pColuna);
+
+        var existe = Convert.ToInt32(check.ExecuteScalar()) > 0;
+        if (!existe)
+        {
+            using var alter = conn.CreateCommand();
+            alter.CommandText = $"ALTER TABLE `{tabela}` ADD COLUMN `{coluna}` {definicao};";
+            alter.ExecuteNonQuery();
+        }
+    }
+    finally
+    {
+        if (abriuAqui) conn.Close();
+    }
+}

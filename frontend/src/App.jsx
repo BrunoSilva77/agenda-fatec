@@ -42,11 +42,18 @@ export default function App() {
   const [diaParaReserva, setDiaParaReserva] = useState(null); // { data, slots }
   const [diaInfo, setDiaInfo] = useState(null); // popup do dia: { data, slots, podeAgendar, motivo }
   const [adminSalaAberto, setAdminSalaAberto] = useState(false);
+  const [salaEmEdicao, setSalaEmEdicao] = useState(null);
+  const [emailsSugeridos, setEmailsSugeridos] = useState([]);
   const [mensagemSucesso, setMensagemSucesso] = useState('');
 
   // Sem sala cadastrada não há o que agendar — o calendário e o modal ficam
   // indisponíveis até a coordenação cadastrar a primeira sala.
   const semSalas = labsCarregados && laboratorios.length === 0;
+
+  const exibirNotificacao = (msg) => {
+    setMensagemSucesso(msg);
+    setTimeout(() => setMensagemSucesso(''), 5000);
+  };
 
   const carregarDados = async () => {
     try {
@@ -80,16 +87,28 @@ export default function App() {
       const config = await api.getConfiguracaoAgendamento();
       setLimiteAgendamentos(Number(config?.limiteAgendamentosFuturos) || LIMITE_RESERVAS_FUTURAS_PADRAO);
     } catch { /* mantém limite padrão */ }
+
+    try {
+      const sugestoes = await api.getEmailsNotificacao();
+      setEmailsSugeridos(Array.isArray(sugestoes) ? sugestoes : []);
+    } catch { /* mantém sugestões atuais */ }
+  };
+
+  const recarregarEmailsSugeridos = async () => {
+    try {
+      const sugestoes = await api.getEmailsNotificacao();
+      setEmailsSugeridos(Array.isArray(sugestoes) ? sugestoes : []);
+    } catch { /* mantém sugestões atuais */ }
   };
 
   useEffect(() => {
-    carregarDados();
+    let ativo = true;
+    Promise.resolve().then(() => {
+      if (ativo) carregarDados();
+    });
+    return () => { ativo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const exibirNotificacao = (msg) => {
-    setMensagemSucesso(msg);
-    setTimeout(() => setMensagemSucesso(''), 5000);
-  };
 
   // Clique num dia do calendário → abre o popup do dia (lista os agendamentos da sala);
   // se o dia for agendável, o popup traz o botão "Agendar neste dia"
@@ -122,10 +141,68 @@ export default function App() {
 
     // No modo "Todas as salas" os horários só são buscados ao abrir a reserva
     // (aí o usuário escolhe a sala e a grade daquela sala é carregada).
-    const slots = podeAgendar && labSelecionadoId != null
-      ? (await api.getDisponibilidade(labSelecionadoId, data)).slots
-      : null;
-    setDiaInfo({ data, slots, podeAgendar, motivo });
+    try {
+      const slots = podeAgendar && labSelecionadoId != null
+        ? (await api.getDisponibilidade(labSelecionadoId, data)).slots
+        : null;
+      setDiaInfo({ data, slots, podeAgendar, motivo });
+    } catch (erro) {
+      exibirNotificacao(erro.message || 'Não foi possível carregar os horários do laboratório.');
+    }
+  };
+
+  const obterProximaDataUtil = () => {
+    const d = new Date();
+    // Se já passou do início do último bloco da noite, sugere o próximo dia útil
+    if (d.getHours() >= 22) d.setDate(d.getDate() + 1);
+    while (d.getDay() === 0 || d.getDay() === 6) {
+      d.setDate(d.getDate() + 1);
+    }
+    return strData(d);
+  };
+
+  const handleSolicitarCarrinho = async (dataAlvo = null) => {
+    if (semSalas) {
+      exibirNotificacao('Nenhum laboratório cadastrado. A Coordenação pode cadastrar salas pelo botão "Nova Sala".');
+      return;
+    }
+    if (!usuarioAtivo) {
+      exibirNotificacao('A identificação do professor será fornecida pelo portal SIGA.');
+      return;
+    }
+
+    const data = dataAlvo || obterProximaDataUtil();
+    const hojeStr = strData(new Date());
+    const diaSemana = new Date(`${data}T12:00:00`).getDay();
+    if (data < hojeStr || diaSemana === 0 || diaSemana === 6 || !dentroDoPrazo(data, usuarioAtivo)) {
+      exibirNotificacao('Escolha um dia útil dentro do prazo institucional para solicitar o carrinho.');
+      return;
+    }
+
+    try {
+      const slots = labSelecionadoId != null
+        ? (await api.getDisponibilidade(labSelecionadoId, data)).slots
+        : null;
+
+      setDiaInfo(null);
+      setDiaParaReserva({
+        data,
+        slots,
+        initialEquipamentos: ['carrinho-notebooks']
+      });
+    } catch (erro) {
+      exibirNotificacao(erro.message || 'Não foi possível carregar os horários para solicitar o carrinho.');
+    }
+  };
+
+  const abrirNovaSala = () => {
+    setSalaEmEdicao(null);
+    setAdminSalaAberto(true);
+  };
+
+  const abrirEditarSala = (lab) => {
+    setSalaEmEdicao(lab);
+    setAdminSalaAberto(true);
   };
 
   const handleAdicionarLaboratorio = async (dados) => {
@@ -137,7 +214,18 @@ export default function App() {
     await api.criarLaboratorio({ ...dados, solicitanteId: usuarioAtivo.id });
     const labs = await api.getLaboratorios();
     setLaboratorios(labs);
+    await recarregarEmailsSugeridos();
     exibirNotificacao('Laboratório cadastrado com sucesso.');
+  };
+
+  const handleEditarLaboratorio = async (id, dados) => {
+    if (usuarioAtivo?.perfil !== 2) {
+      exibirNotificacao('Apenas a Coordenação/Administração pode editar salas.');
+      return;
+    }
+    await api.atualizarLaboratorio(id, { ...dados, solicitanteId: usuarioAtivo.id });
+    await carregarDados();
+    exibirNotificacao('Laboratório atualizado com sucesso.');
   };
 
   // Excluir sala — restrito à Coordenação. A API recusa quando a sala ainda tem
@@ -226,7 +314,7 @@ export default function App() {
                 laboratorios={laboratorios}
                 labSelecionadoId={labSelecionadoId}
                 onSelecionarLab={setLabSelecionadoId}
-                onAdicionarSala={usuarioAtivo?.perfil === 2 ? () => setAdminSalaAberto(true) : undefined}
+                onAdicionarSala={usuarioAtivo?.perfil === 2 ? abrirNovaSala : undefined}
                 semSalas
               />
             ) : (
@@ -238,8 +326,10 @@ export default function App() {
                 onSelecionarLab={setLabSelecionadoId}
                 usuario={usuarioAtivo}
                 diaSelecionado={diaParaReserva?.data || diaInfo?.data || null}
-                onAdicionarSala={usuarioAtivo?.perfil === 2 ? () => setAdminSalaAberto(true) : undefined}
+                onAdicionarSala={usuarioAtivo?.perfil === 2 ? abrirNovaSala : undefined}
+                onEditarSala={usuarioAtivo?.perfil === 2 ? abrirEditarSala : undefined}
                 onExcluirSala={usuarioAtivo?.perfil === 2 ? handleExcluirSala : undefined}
+                onSolicitarCarrinho={usuarioAtivo ? () => handleSolicitarCarrinho() : undefined}
               />
             )}
 
@@ -264,8 +354,14 @@ export default function App() {
             </div>
             <PainelCoordenador
               reservas={reservas}
+              laboratorios={laboratorios}
               usuario={usuarioAtivo}
               limiteAgendamentos={limiteAgendamentos}
+              emailsSugeridos={emailsSugeridos}
+              onEmailsAtualizados={recarregarEmailsSugeridos}
+              onAdicionarSala={abrirNovaSala}
+              onEditarSala={abrirEditarSala}
+              onExcluirSala={handleExcluirSala}
               onLimiteAtualizado={setLimiteAgendamentos}
               onUsuariosAtualizados={handleUsuariosAtualizados}
               onCancelarReserva={handleCancelarReserva}
@@ -293,12 +389,16 @@ export default function App() {
 
       <CalloutContato />
 
-      {/* Modal de cadastro de sala (acesso restrito à Coordenação/admin — identidade do SIGA) */}
+      {/* Modal de cadastro/edição de sala (acesso restrito à Coordenação/admin — identidade do SIGA) */}
       {adminSalaAberto && (
         <ModalAdminSalas
+          key={salaEmEdicao?.id ?? 'nova-sala'}
           usuario={usuarioAtivo}
-          onClose={() => setAdminSalaAberto(false)}
+          sala={salaEmEdicao}
+          emailsSugeridos={emailsSugeridos}
+          onClose={() => { setAdminSalaAberto(false); setSalaEmEdicao(null); }}
           onCriarSala={handleAdicionarLaboratorio}
+          onEditarSala={handleEditarLaboratorio}
         />
       )}
 
@@ -323,6 +423,7 @@ export default function App() {
           motivo={diaInfo.motivo}
           onClose={() => setDiaInfo(null)}
           onAgendar={() => setDiaParaReserva({ data: diaInfo.data, slots: diaInfo.slots })}
+          onSolicitarCarrinho={() => handleSolicitarCarrinho(diaInfo.data)}
         />
       )}
 
@@ -332,6 +433,7 @@ export default function App() {
           data={diaParaReserva.data}
           slots={diaParaReserva.slots || []}
           initialSlotId={diaParaReserva.initialSlotId}
+          initialEquipamentos={diaParaReserva.initialEquipamentos}
           labId={labSelecionadoId}
           labs={laboratorios}
           labNome={laboratorios.find(l => l.id === labSelecionadoId)?.nome || `Laboratório ${labSelecionadoId}`}
